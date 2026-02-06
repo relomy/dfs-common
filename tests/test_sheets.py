@@ -1,0 +1,41 @@
+from dfs_common import sheets
+
+
+def test_find_sheet_id_uses_service() -> None:
+    class _Sheets:
+        def get(self, spreadsheetId):
+            return self
+
+        def execute(self):
+            return {"sheets": [{"properties": {"title": "NBA", "sheetId": 99}}]}
+
+    class _Service:
+        def spreadsheets(self):
+            return _Sheets()
+
+    client = sheets.SheetClient(spreadsheet_id="abc", service=_Service())
+    assert client.find_sheet_id("NBA") == 99
+
+
+def test_write_values_uses_user_entered() -> None:
+    calls = {}
+
+    class _Values:
+        def update(self, **kwargs):
+            calls.update(kwargs)
+            return self
+
+        def execute(self):
+            return {"updatedCells": 3, "updatedRange": "Sheet1!A1"}
+
+    class _Sheets:
+        def values(self):
+            return _Values()
+
+    class _Service:
+        def spreadsheets(self):
+            return _Sheets()
+
+    client = sheets.SheetClient(spreadsheet_id="abc", service=_Service())
+    client.write_values([["a"]], "Sheet1!A1")
+    assert calls["valueInputOption"] == "USER_ENTERED"
