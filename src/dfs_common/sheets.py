@@ -47,12 +47,16 @@ class SheetClient:
             self._service = self._credentials_provider()
         return self._service
 
-    def find_sheet_id(self, title: str) -> Optional[int]:
+    def find_sheet_id(self, title: str, *, partial: bool = False) -> Optional[int]:
         sheet_metadata = (
             self.service.spreadsheets().get(spreadsheetId=self.spreadsheet_id).execute()
         )
         for sheet in sheet_metadata.get("sheets", []):
-            if title in sheet["properties"]["title"]:
+            sheet_title = sheet["properties"]["title"]
+            if partial:
+                if title in sheet_title:
+                    return sheet["properties"]["sheetId"]
+            elif title == sheet_title:
                 return sheet["properties"]["sheetId"]
         return None
 

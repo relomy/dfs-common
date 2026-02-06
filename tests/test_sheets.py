@@ -17,6 +17,22 @@ def test_find_sheet_id_uses_service() -> None:
     assert client.find_sheet_id("NBA") == 99
 
 
+def test_find_sheet_id_supports_partial_match() -> None:
+    class _Sheets:
+        def get(self, spreadsheetId):
+            return self
+
+        def execute(self):
+            return {"sheets": [{"properties": {"title": "NBA Main", "sheetId": 101}}]}
+
+    class _Service:
+        def spreadsheets(self):
+            return _Sheets()
+
+    client = sheets.SheetClient(spreadsheet_id="abc", service=_Service())
+    assert client.find_sheet_id("NBA", partial=True) == 101
+
+
 def test_write_values_uses_user_entered() -> None:
     calls = {}
 
