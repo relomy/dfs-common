@@ -12,6 +12,30 @@ DEFAULT_SCOPES = [
 CredentialsProvider = Callable[[], Any]
 
 
+def normalize_range(cell_range: str, sheet_name: Optional[str]) -> str:
+    if "!" in cell_range or not sheet_name:
+        return cell_range
+    return f"{sheet_name}!{cell_range}"
+
+
+def get_sheet_gids(service: Any, spreadsheet_id: str) -> dict[str, int]:
+    sheet_metadata = service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
+    sheets = sheet_metadata.get("sheets", [])
+    gids: dict[str, int] = {}
+    for entry in sheets:
+        props = entry.get("properties", {})
+        title = props.get("title")
+        sheet_id = props.get("sheetId")
+        if isinstance(title, str) and isinstance(sheet_id, int):
+            gids[title] = sheet_id
+    return gids
+
+
+def get_first_sheet_name(service: Any, spreadsheet_id: str) -> str:
+    sheet_metadata = service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
+    return sheet_metadata.get("sheets", [])[0]["properties"]["title"]
+
+
 def service_account_provider(
     secret_file: str = "client_secret.json",
     scopes: Iterable[str] = DEFAULT_SCOPES,
