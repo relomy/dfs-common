@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable, Iterable
+from pathlib import Path
 from typing import Any
 
 from google.oauth2 import service_account
@@ -41,9 +42,18 @@ def service_account_provider(
     secret_file: str = "client_secret.json",
     scopes: Iterable[str] = DEFAULT_SCOPES,
 ) -> CredentialsProvider:
+
+    secret_path = Path(secret_file).expanduser()
+
     def _provider() -> Any:
+        if not secret_path.is_file():
+            raise FileNotFoundError(
+                f"client secret not found at {secret_path}; please place "
+                "a valid client_secret.json there"
+            )
+
         credentials = service_account.Credentials.from_service_account_file(
-            secret_file, scopes=list(scopes)
+            secret_path, scopes=list(scopes)
         )
         return build("sheets", "v4", credentials=credentials, cache_discovery=False)
 

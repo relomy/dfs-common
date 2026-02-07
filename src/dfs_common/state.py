@@ -20,4 +20,6 @@ def require_state_dir() -> Path:
 
 def contests_db_path() -> Path:
     """Return the shared contests DB path inside DFS_STATE_DIR."""
-    return require_state_dir() / "contests.db"
+    path = require_state_dir() / "contests.db"
+    logging.getLogger(__name__).info("Contests DB path is %s", path)
+    return path

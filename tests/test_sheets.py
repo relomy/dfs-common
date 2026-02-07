@@ -1,3 +1,5 @@
+import pytest
+
 from dfs_common import sheets
 
 
@@ -55,3 +57,10 @@ def test_write_values_uses_user_entered() -> None:
     client = sheets.SheetClient(spreadsheet_id="abc", service=_Service())
     client.write_values([["a"]], "Sheet1!A1")
     assert calls["valueInputOption"] == "USER_ENTERED"
+
+
+def test_service_account_provider_requires_credentials(tmp_path) -> None:
+    provider = sheets.service_account_provider(str(tmp_path / "missing.json"))
+
+    with pytest.raises(FileNotFoundError, match="client secret"):
+        provider()

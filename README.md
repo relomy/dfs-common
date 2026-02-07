@@ -12,3 +12,8 @@ See `docs/sheets-helpers.md` for the helper functions added in v0.1.1.
 ## Environment
 Copy `env.example` and set `DFS_STATE_DIR` to the directory where `contests.db`
 lives. The helper writes the shared contests database to `$DFS_STATE_DIR/contests.db`.
+
+Google Sheets primitives rely on the Google service account key file `client_secret.json`
+living in the repo root. `dfs_common.sheets.service_account_provider` raises a
+`FileNotFoundError` (with the missing path) if it cannot find that file, so place the
+credential file at the repository root before running any Sheets-enabled tooling.
