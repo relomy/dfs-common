@@ -1,0 +1,82 @@
+import datetime as dt
+
+from dfs_common import contests
+
+
+def _record(**overrides):
+    now = dt.datetime(2024, 1, 1, 12, 0, 0)
+    base = {
+        "dk_id": 1,
+        "sport": "GOLF",
+        "name": "Contest",
+        "start_date": (now - dt.timedelta(hours=1)).isoformat(sep=" "),
+        "draft_group": 10,
+        "total_prizes": 1000,
+        "entries": 200,
+        "positions_paid": None,
+        "entry_fee": 25,
+        "entry_count": 0,
+        "max_entry_count": 1,
+        "completed": 0,
+        "status": None,
+    }
+    base.update(overrides)
+    return base
+
+
+def test_init_schema_and_upsert_roundtrip(tmp_path):
+    db_path = tmp_path / "contests.sqlite"
+    contests.init_schema(db_path)
+    contests.upsert_contests(db_path, [_record(dk_id=101)])
+    row = contests.get_live_contest(db_path, sport="GOLF")
+    assert row is not None
+    assert row.dk_id == 101
+
+
+def test_live_contest_prefers_status_live(tmp_path):
+    db_path = tmp_path / "contests.sqlite"
+    contests.init_schema(db_path)
+    contests.upsert_contests(
+        db_path,
+        [
+            _record(dk_id=1, status=None, entry_fee=30),
+            _record(
+                dk_id=2,
+                status="LIVE",
+                entry_fee=5,
+                start_date="2030-01-01 00:00:00",
+            ),
+        ],
+    )
+    row = contests.get_live_contest(db_path, sport="GOLF", entry_fee_min=25)
+    assert row is not None
+    assert row.dk_id == 2
+
+
+def test_live_contest_falls_back_to_started_when_no_live(tmp_path):
+    db_path = tmp_path / "contests.sqlite"
+    contests.init_schema(db_path)
+    contests.upsert_contests(
+        db_path,
+        [
+            _record(dk_id=3, entry_fee=10),
+            _record(dk_id=4, entry_fee=5),
+        ],
+    )
+    row = contests.get_live_contest(db_path, sport="GOLF", entry_fee_min=25)
+    assert row is not None
+    assert row.dk_id == 3
+
+
+def test_get_live_contests_discovers_sports(tmp_path):
+    db_path = tmp_path / "contests.sqlite"
+    contests.init_schema(db_path)
+    contests.upsert_contests(
+        db_path,
+        [
+            _record(dk_id=5, sport="GOLF"),
+            _record(dk_id=6, sport="NBA"),
+        ],
+    )
+    rows = contests.get_live_contests(db_path)
+    assert [row.sport for row in rows] == ["GOLF", "NBA"]
