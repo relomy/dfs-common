@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
@@ -13,9 +14,12 @@ def require_state_dir() -> Path:
         raise RuntimeError(f"{_STATE_DIR_ENV} is not set")
     path = Path(raw).expanduser()
     path.mkdir(parents=True, exist_ok=True)
+    logging.getLogger(__name__).info("DFS_STATE_DIR resolved to %s", path)
     return path
 
 
 def contests_db_path() -> Path:
-    """Return the shared contests sqlite path inside DFS_STATE_DIR."""
-    return require_state_dir() / "contests.sqlite"
+    """Return the shared contests DB path inside DFS_STATE_DIR."""
+    path = require_state_dir() / "contests.db"
+    logging.getLogger(__name__).info("Contests DB path is %s", path)
+    return path
