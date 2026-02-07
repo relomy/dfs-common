@@ -13,6 +13,7 @@ def require_state_dir() -> Path:
         raise RuntimeError(f"{_STATE_DIR_ENV} is not set")
     path = Path(raw).expanduser()
     path.mkdir(parents=True, exist_ok=True)
+    logging.getLogger(__name__).info("DFS_STATE_DIR resolved to %s", path)
     return path
 
 
