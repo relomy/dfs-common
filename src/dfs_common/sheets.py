@@ -1,5 +1,6 @@
 import logging
-from typing import Any, Callable, Iterable, List, Optional
+from collections.abc import Callable, Iterable
+from typing import Any
 
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
@@ -12,7 +13,7 @@ DEFAULT_SCOPES = [
 CredentialsProvider = Callable[[], Any]
 
 
-def normalize_range(cell_range: str, sheet_name: Optional[str]) -> str:
+def normalize_range(cell_range: str, sheet_name: str | None) -> str:
     if "!" in cell_range or not sheet_name:
         return cell_range
     return f"{sheet_name}!{cell_range}"
@@ -54,9 +55,9 @@ class SheetClient:
         self,
         spreadsheet_id: str,
         *,
-        service: Optional[Any] = None,
-        credentials_provider: Optional[CredentialsProvider] = None,
-        logger: Optional[logging.Logger] = None,
+        service: Any | None = None,
+        credentials_provider: CredentialsProvider | None = None,
+        logger: logging.Logger | None = None,
     ) -> None:
         self.spreadsheet_id = spreadsheet_id
         self.logger = logger or logging.getLogger(__name__)
@@ -71,7 +72,7 @@ class SheetClient:
             self._service = self._credentials_provider()
         return self._service
 
-    def find_sheet_id(self, title: str, *, partial: bool = False) -> Optional[int]:
+    def find_sheet_id(self, title: str, *, partial: bool = False) -> int | None:
         sheet_metadata = (
             self.service.spreadsheets().get(spreadsheetId=self.spreadsheet_id).execute()
         )
@@ -86,7 +87,7 @@ class SheetClient:
 
     def write_values(
         self,
-        values: List[List[Any]],
+        values: list[list[Any]],
         cell_range: str,
         value_input_option: str = "USER_ENTERED",
     ) -> None:
@@ -117,7 +118,7 @@ class SheetClient:
         )
         self.logger.debug("Range %s cleared", result.get("clearedRange"))
 
-    def get_values(self, cell_range: str) -> List[List[Any]]:
+    def get_values(self, cell_range: str) -> list[list[Any]]:
         result = (
             self.service.spreadsheets()
             .values()

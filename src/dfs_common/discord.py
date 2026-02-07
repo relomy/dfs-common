@@ -1,6 +1,6 @@
 import logging
 import time
-from typing import Iterable, Optional
+from collections.abc import Iterable
 
 import requests
 from requests.exceptions import RequestException
@@ -12,7 +12,7 @@ class WebhookSender:
         webhook: str,
         *,
         chunk_messages: bool = False,
-        logger: Optional[logging.Logger] = None,
+        logger: logging.Logger | None = None,
     ) -> None:
         self.webhook = webhook
         self.chunk_messages = chunk_messages
