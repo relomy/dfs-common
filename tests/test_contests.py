@@ -25,7 +25,7 @@ def _record(**overrides):
 
 
 def test_init_schema_and_upsert_roundtrip(tmp_path):
-    db_path = tmp_path / "contests.sqlite"
+    db_path = tmp_path / "contests.db"
     contests.init_schema(db_path)
     contests.upsert_contests(db_path, [_record(dk_id=101)])
     row = contests.get_live_contest(db_path, sport="GOLF")
@@ -34,7 +34,7 @@ def test_init_schema_and_upsert_roundtrip(tmp_path):
 
 
 def test_live_contest_prefers_status_live(tmp_path):
-    db_path = tmp_path / "contests.sqlite"
+    db_path = tmp_path / "contests.db"
     contests.init_schema(db_path)
     contests.upsert_contests(
         db_path,
@@ -54,7 +54,7 @@ def test_live_contest_prefers_status_live(tmp_path):
 
 
 def test_live_contest_falls_back_to_started_when_no_live(tmp_path):
-    db_path = tmp_path / "contests.sqlite"
+    db_path = tmp_path / "contests.db"
     contests.init_schema(db_path)
     contests.upsert_contests(
         db_path,
@@ -69,7 +69,7 @@ def test_live_contest_falls_back_to_started_when_no_live(tmp_path):
 
 
 def test_get_live_contests_discovers_sports(tmp_path):
-    db_path = tmp_path / "contests.sqlite"
+    db_path = tmp_path / "contests.db"
     contests.init_schema(db_path)
     contests.upsert_contests(
         db_path,

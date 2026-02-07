@@ -17,5 +17,5 @@ def require_state_dir() -> Path:
 
 
 def contests_db_path() -> Path:
-    """Return the shared contests sqlite path inside DFS_STATE_DIR."""
-    return require_state_dir() / "contests.sqlite"
+    """Return the shared contests DB path inside DFS_STATE_DIR."""
+    return require_state_dir() / "contests.db"

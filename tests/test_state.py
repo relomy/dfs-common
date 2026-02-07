@@ -16,4 +16,4 @@ def test_require_state_dir_returns_path(tmp_path, monkeypatch):
 
 def test_contests_db_path_joins_state_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("DFS_STATE_DIR", str(tmp_path))
-    assert state.contests_db_path() == tmp_path / "contests.sqlite"
+    assert state.contests_db_path() == tmp_path / "contests.db"
