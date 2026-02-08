@@ -1,4 +1,5 @@
 import datetime as dt
+import sqlite3
 
 from dfs_common import contests
 
@@ -80,3 +81,35 @@ def test_get_live_contests_discovers_sports(tmp_path):
     )
     rows = contests.get_live_contests(db_path)
     assert [row.sport for row in rows] == ["GOLF", "NBA"]
+
+
+def test_init_schema_migrates_legacy_table_without_updated_at(tmp_path):
+    db_path = tmp_path / "contests.db"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE contests (
+                dk_id INTEGER PRIMARY KEY,
+                sport TEXT NOT NULL,
+                name TEXT NOT NULL,
+                start_date TEXT NOT NULL,
+                draft_group INTEGER NOT NULL,
+                total_prizes INTEGER NOT NULL,
+                entries INTEGER NOT NULL,
+                positions_paid INTEGER,
+                entry_fee INTEGER NOT NULL,
+                entry_count INTEGER NOT NULL,
+                max_entry_count INTEGER NOT NULL,
+                completed INTEGER NOT NULL DEFAULT 0,
+                status TEXT
+            );
+            """
+        )
+        conn.commit()
+
+    contests.init_schema(db_path)
+    contests.upsert_contests(db_path, [_record(dk_id=777)])
+    row = contests.get_live_contest(db_path, sport="GOLF")
+
+    assert row is not None
+    assert row.dk_id == 777

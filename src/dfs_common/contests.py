@@ -32,6 +32,20 @@ def _connect(db_path: Path) -> sqlite3.Connection:
     return sqlite3.connect(db_path)
 
 
+def _ensure_updated_at_column(conn: sqlite3.Connection) -> None:
+    columns = {
+        row[1]
+        for row in conn.execute("PRAGMA table_info(contests)").fetchall()
+        if len(row) > 1
+    }
+    if "updated_at" not in columns:
+        conn.execute("ALTER TABLE contests ADD COLUMN updated_at TEXT")
+    conn.execute(
+        "UPDATE contests SET updated_at=datetime('now', 'localtime') "
+        "WHERE updated_at IS NULL"
+    )
+
+
 def init_schema(db_path: Path | None = None) -> Path:
     path = db_path or contests_db_path()
     with _connect(path) as conn:
@@ -62,6 +76,7 @@ def init_schema(db_path: Path | None = None) -> Path:
             );
             """
         )
+        _ensure_updated_at_column(conn)
         row = conn.execute("SELECT version FROM schema_version").fetchone()
         if row is None:
             conn.execute(
@@ -93,8 +108,8 @@ def upsert_contests(db_path: Path | None, rows: Iterable[dict]) -> None:
         f"{col}=excluded.{col}" for col in columns if col != "dk_id"
     )
     sql = (
-        f"INSERT INTO contests ({', '.join(columns)}) "
-        f"VALUES ({placeholders}) "
+        f"INSERT INTO contests ({', '.join(columns)}, updated_at) "
+        f"VALUES ({placeholders}, datetime('now', 'localtime')) "
         f"ON CONFLICT(dk_id) DO UPDATE SET {assignments}, "
         "updated_at=datetime('now', 'localtime')"
     )

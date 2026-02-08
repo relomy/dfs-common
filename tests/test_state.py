@@ -21,9 +21,10 @@ def test_contests_db_path_joins_state_dir(tmp_path, monkeypatch):
     assert state.contests_db_path() == tmp_path / "contests.db"
 
 
-def test_state_logs_path(tmp_path, monkeypatch, caplog):
+def test_state_logs_db_path_once(tmp_path, monkeypatch, caplog):
     monkeypatch.setenv("DFS_STATE_DIR", str(tmp_path))
     caplog.set_level(logging.INFO)
     path = state.contests_db_path()
-    assert "DFS_STATE_DIR resolved to" in caplog.text
+    assert "Contests DB path is" in caplog.text
     assert str(path) in caplog.text
+    assert "DFS_STATE_DIR resolved to" not in caplog.text
