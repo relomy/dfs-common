@@ -1,3 +1,3 @@
-from . import config, contests, discord, sheets, state
+from . import config, contests, discord, logging, sheets, state
 
-__all__ = ["sheets", "discord", "state", "contests", "config"]
+__all__ = ["sheets", "discord", "state", "contests", "config", "logging"]

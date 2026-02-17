@@ -123,13 +123,9 @@ class SheetClient:
         if not sheet_name:
             return
         spreadsheets_api = self.service.spreadsheets()
-        if not hasattr(spreadsheets_api, "get") or not hasattr(
-            spreadsheets_api, "batchUpdate"
-        ):
+        if not hasattr(spreadsheets_api, "get") or not hasattr(spreadsheets_api, "batchUpdate"):
             return
-        sheet_metadata = (
-            spreadsheets_api.get(spreadsheetId=self.spreadsheet_id).execute()
-        )
+        sheet_metadata = spreadsheets_api.get(spreadsheetId=self.spreadsheet_id).execute()
         for sheet in sheet_metadata.get("sheets", []):
             props = sheet.get("properties", {})
             if props.get("title") != sheet_name:

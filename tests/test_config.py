@@ -73,4 +73,3 @@ def test_resolve_nba_sheet_settings_requires_values(monkeypatch):
     monkeypatch.delenv("ETR_USERNAME", raising=False)
     with pytest.raises(RuntimeError, match="etr_username"):
         config.resolve_nba_sheet_settings({})
-

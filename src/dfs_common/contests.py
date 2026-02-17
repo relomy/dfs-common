@@ -34,15 +34,12 @@ def _connect(db_path: Path) -> sqlite3.Connection:
 
 def _ensure_updated_at_column(conn: sqlite3.Connection) -> None:
     columns = {
-        row[1]
-        for row in conn.execute("PRAGMA table_info(contests)").fetchall()
-        if len(row) > 1
+        row[1] for row in conn.execute("PRAGMA table_info(contests)").fetchall() if len(row) > 1
     }
     if "updated_at" not in columns:
         conn.execute("ALTER TABLE contests ADD COLUMN updated_at TEXT")
     conn.execute(
-        "UPDATE contests SET updated_at=datetime('now', 'localtime') "
-        "WHERE updated_at IS NULL"
+        "UPDATE contests SET updated_at=datetime('now', 'localtime') WHERE updated_at IS NULL"
     )
 
 
@@ -79,9 +76,7 @@ def init_schema(db_path: Path | None = None) -> Path:
         _ensure_updated_at_column(conn)
         row = conn.execute("SELECT version FROM schema_version").fetchone()
         if row is None:
-            conn.execute(
-                "INSERT INTO schema_version (version) VALUES (?)", (_SCHEMA_VERSION,)
-            )
+            conn.execute("INSERT INTO schema_version (version) VALUES (?)", (_SCHEMA_VERSION,))
         conn.commit()
     return path
 
@@ -104,9 +99,7 @@ def upsert_contests(db_path: Path | None, rows: Iterable[dict]) -> None:
         "status",
     ]
     placeholders = ",".join("?" for _ in columns)
-    assignments = ", ".join(
-        f"{col}=excluded.{col}" for col in columns if col != "dk_id"
-    )
+    assignments = ", ".join(f"{col}=excluded.{col}" for col in columns if col != "dk_id")
     sql = (
         f"INSERT INTO contests ({', '.join(columns)}, updated_at) "
         f"VALUES ({placeholders}, datetime('now', 'localtime')) "
@@ -226,9 +219,7 @@ def get_live_contests(
             sport_list = list(sports)
     results: list[ContestRow] = []
     for sport in sorted(sport_list):
-        row = get_live_contest(
-            path, sport=sport, entry_fee_min=min_fee, keyword=keyword
-        )
+        row = get_live_contest(path, sport=sport, entry_fee_min=min_fee, keyword=keyword)
         if row:
             results.append(row)
     return results

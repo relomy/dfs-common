@@ -78,9 +78,7 @@ def resolve_read_datagolf_settings(
         spreadsheet_id=resolve_setting(
             name="spreadsheet_id", env_name="SPREADSHEET_ID", config=cfg
         ),
-        dfs_state_dir=resolve_setting(
-            name="dfs_state_dir", env_name="DFS_STATE_DIR", config=cfg
-        ),
+        dfs_state_dir=resolve_setting(name="dfs_state_dir", env_name="DFS_STATE_DIR", config=cfg),
         dg_use_contest_state=resolve_setting(
             name="dg_use_contest_state",
             env_name="DG_USE_CONTEST_STATE",
@@ -115,9 +113,7 @@ def resolve_dk_results_settings(
         spreadsheet_id=resolve_setting(
             name="spreadsheet_id", env_name="SPREADSHEET_ID", config=cfg
         ),
-        dfs_state_dir=resolve_setting(
-            name="dfs_state_dir", env_name="DFS_STATE_DIR", config=cfg
-        ),
+        dfs_state_dir=resolve_setting(name="dfs_state_dir", env_name="DFS_STATE_DIR", config=cfg),
         sheet_gids_file=resolve_setting(
             name="sheet_gids_file",
             env_name="SHEET_GIDS_FILE",
@@ -201,4 +197,3 @@ def resolve_nba_sheet_settings(
             parser=parse_bool,
         ),
     )
-
