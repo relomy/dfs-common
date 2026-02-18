@@ -2,6 +2,13 @@
 
 Shared Sheets and Discord primitives for DFS tooling.
 
+## Tooling
+- Setup: `uv sync`
+- Format: `uv run ruff format .`
+- Lint: `uv run ruff check .`
+- Types: `uv run ty check`
+- Tests: `uv run pytest`
+
 ## What's Inside
 - Sheets client utilities and helpers (`dfs_common.sheets`)
 - Discord webhook sender (`dfs_common.discord`)
