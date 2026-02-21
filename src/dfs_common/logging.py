@@ -22,15 +22,18 @@ def _configure_library_log_levels() -> None:
 def configure_logging(*, logger: logging.Logger | None = None) -> logging.Logger:
     """Configure application logging with idempotent handler setup."""
     target = logger or logging.getLogger()
-    target.setLevel(_resolve_level())
-    _configure_library_log_levels()
-
     for handler in target.handlers:
         if getattr(handler, _HANDLER_MARKER, False):
+            target.setLevel(_resolve_level())
+            _configure_library_log_levels()
             return target
 
-    handler = logging.StreamHandler()
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s"))
-    setattr(handler, _HANDLER_MARKER, True)
-    target.addHandler(handler)
+    if not target.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s"))
+        setattr(handler, _HANDLER_MARKER, True)
+        target.addHandler(handler)
+
+    target.setLevel(_resolve_level())
+    _configure_library_log_levels()
     return target
