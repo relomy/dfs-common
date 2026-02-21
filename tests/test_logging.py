@@ -44,3 +44,15 @@ def test_configure_logging_defaults_to_debug_for_invalid_level(monkeypatch):
 
     logging_module.configure_logging(logger=logger)
     assert logger.level == logging.DEBUG
+
+
+def test_configure_logging_squelches_noisy_library_debug_logs(monkeypatch):
+    monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+    logger = _fresh_logger("dfs_common.tests.logging.noisy")
+    logging.getLogger("googleapiclient.discovery").setLevel(logging.DEBUG)
+    logging.getLogger("urllib3").setLevel(logging.DEBUG)
+
+    logging_module.configure_logging(logger=logger)
+
+    assert logging.getLogger("googleapiclient.discovery").level == logging.INFO
+    assert logging.getLogger("urllib3").level == logging.INFO

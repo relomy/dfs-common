@@ -6,6 +6,7 @@ import logging
 import os
 
 _HANDLER_MARKER = "_dfs_common_configured_handler"
+NOISY_LIBRARY_LOGGERS = ("googleapiclient.discovery", "urllib3")
 
 
 def _resolve_level(default: str = "DEBUG") -> int:
@@ -13,10 +14,16 @@ def _resolve_level(default: str = "DEBUG") -> int:
     return getattr(logging, level_name, logging.DEBUG)
 
 
+def _configure_library_log_levels() -> None:
+    for logger_name in NOISY_LIBRARY_LOGGERS:
+        logging.getLogger(logger_name).setLevel(logging.INFO)
+
+
 def configure_logging(*, logger: logging.Logger | None = None) -> logging.Logger:
     """Configure application logging with idempotent handler setup."""
     target = logger or logging.getLogger()
     target.setLevel(_resolve_level())
+    _configure_library_log_levels()
 
     for handler in target.handlers:
         if getattr(handler, _HANDLER_MARKER, False):
