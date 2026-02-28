@@ -119,6 +119,7 @@ name = "dfs-common"
 version = "0.1.2"
 source = { editable = "." }
 dependencies = [
+    { name = "cryptography" },
     { name = "google-api-python-client" },
     { name = "google-auth" },
     { name = "requests" },
@@ -133,6 +134,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=46.0.5" },
     { name = "google-api-python-client" },
     { name = "google-auth" },
     { name = "requests" },
