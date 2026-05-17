@@ -83,6 +83,46 @@ def test_get_live_contests_discovers_sports(tmp_path):
     assert [row.sport for row in rows] == ["GOLF", "NBA"]
 
 
+def test_init_schema_is_idempotent(tmp_path):
+    db_path = tmp_path / "contests.db"
+    contests.init_schema(db_path)
+    contests.init_schema(db_path)  # must not raise or corrupt data
+    contests.upsert_contests(db_path, [_record(dk_id=200)])
+    row = contests.get_live_contest(db_path, sport="GOLF")
+    assert row is not None and row.dk_id == 200
+
+
+def test_init_schema_does_not_duplicate_version_rows(tmp_path):
+    db_path = tmp_path / "contests.db"
+    contests.init_schema(db_path)
+    contests.init_schema(db_path)  # second call must skip already-applied migrations
+    with sqlite3.connect(db_path) as conn:
+        count = conn.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0]
+    assert count == 1
+
+
+def test_init_schema_applies_new_migration_on_existing_db(tmp_path):
+    db_path = tmp_path / "contests.db"
+    contests.init_schema(db_path)  # brings DB to v1
+
+    applied = []
+
+    def _migration_v2(conn: sqlite3.Connection) -> None:
+        applied.append("v2")
+
+    original = contests._MIGRATIONS[:]
+    contests._MIGRATIONS.append((2, _migration_v2))
+    try:
+        contests.init_schema(db_path)
+    finally:
+        contests._MIGRATIONS[:] = original
+
+    assert applied == ["v2"]
+    with sqlite3.connect(db_path) as conn:
+        version = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
+    assert version == 2
+
+
 def test_init_schema_migrates_legacy_table_without_updated_at(tmp_path):
     db_path = tmp_path / "contests.db"
     with sqlite3.connect(db_path) as conn:
