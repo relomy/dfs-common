@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import dataclasses
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Iterable, Optional
 
 from .state import contests_db_path
 
-_SCHEMA_VERSION = 1
 _UNSET = object()
 
 
@@ -32,7 +32,30 @@ def _connect(db_path: Path) -> sqlite3.Connection:
     return sqlite3.connect(db_path)
 
 
-def _ensure_updated_at_column(conn: sqlite3.Connection) -> None:
+def _migration_v1(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS contests (
+            dk_id INTEGER PRIMARY KEY,
+            sport TEXT NOT NULL,
+            name TEXT NOT NULL,
+            start_date TEXT NOT NULL,
+            draft_group INTEGER NOT NULL,
+            total_prizes INTEGER NOT NULL,
+            entries INTEGER NOT NULL,
+            positions_paid INTEGER,
+            entry_fee INTEGER NOT NULL,
+            entry_count INTEGER NOT NULL,
+            max_entry_count INTEGER NOT NULL,
+            completed INTEGER NOT NULL DEFAULT 0,
+            status TEXT,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        )
+        """
+    )
+    # Handle legacy tables created before updated_at was added.
+    # ALTER TABLE is DDL and auto-commits in Python's sqlite3; that's fine —
+    # _set_schema_version's DELETE+INSERT follow in the same implicit DML transaction.
     columns = {
         row[1] for row in conn.execute("PRAGMA table_info(contests)").fetchall() if len(row) > 1
     }
@@ -43,40 +66,30 @@ def _ensure_updated_at_column(conn: sqlite3.Connection) -> None:
     )
 
 
+_MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
+    (1, _migration_v1),
+]
+
+
+def _get_schema_version(conn: sqlite3.Connection) -> int:
+    conn.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)")
+    row = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()
+    return row[0] if row[0] is not None else 0
+
+
+def _set_schema_version(conn: sqlite3.Connection, version: int) -> None:
+    conn.execute("DELETE FROM schema_version")
+    conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
+
+
 def init_schema(db_path: Path | None = None) -> Path:
     path = db_path or contests_db_path()
     with _connect(path) as conn:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS schema_version (
-                version INTEGER NOT NULL
-            );
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS contests (
-                dk_id INTEGER PRIMARY KEY,
-                sport TEXT NOT NULL,
-                name TEXT NOT NULL,
-                start_date TEXT NOT NULL,
-                draft_group INTEGER NOT NULL,
-                total_prizes INTEGER NOT NULL,
-                entries INTEGER NOT NULL,
-                positions_paid INTEGER,
-                entry_fee INTEGER NOT NULL,
-                entry_count INTEGER NOT NULL,
-                max_entry_count INTEGER NOT NULL,
-                completed INTEGER NOT NULL DEFAULT 0,
-                status TEXT,
-                updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-            );
-            """
-        )
-        _ensure_updated_at_column(conn)
-        row = conn.execute("SELECT version FROM schema_version").fetchone()
-        if row is None:
-            conn.execute("INSERT INTO schema_version (version) VALUES (?)", (_SCHEMA_VERSION,))
+        current = _get_schema_version(conn)
+        for version, run in sorted(_MIGRATIONS, key=lambda m: m[0]):
+            if version > current:
+                run(conn)
+                _set_schema_version(conn, version)
         conn.commit()
     return path
 
