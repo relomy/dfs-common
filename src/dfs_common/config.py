@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, TypeVar
+
+_T = TypeVar("_T")
 
 
 def load_json_config(path: str | os.PathLike[str] = "config.json") -> dict[str, Any]:
@@ -62,6 +66,36 @@ def resolve_setting(
     return value
 
 
+def resolve_settings(cls: type[_T], config: dict[str, Any] | None = None) -> _T:
+    """Resolve a frozen dataclass from env > config > field-default precedence.
+
+    Each field's metadata may contain:
+      env: str | None    – environment variable name
+      required: bool     – raise if value is missing (default False)
+      parser: Callable   – applied after resolution (e.g. parse_bool, parse_int)
+    """
+    cfg = config or {}
+    kwargs: dict[str, Any] = {}
+    for f in dataclasses.fields(cls):
+        meta = f.metadata
+        default = None if f.default is dataclasses.MISSING else f.default
+        kwargs[f.name] = resolve_setting(
+            name=f.name,
+            env_name=meta.get("env"),
+            config=cfg,
+            default=default,
+            required=meta.get("required", False),
+            parser=meta.get("parser"),
+        )
+    return cls(**kwargs)
+
+
+_DEPRECATION_MSG = (
+    "{name}() is deprecated — declare your own frozen dataclass with field metadata "
+    "and call resolve_settings() instead."
+)
+
+
 @dataclass(frozen=True)
 class ReadDataGolfSettings:
     spreadsheet_id: str | None
@@ -73,6 +107,11 @@ class ReadDataGolfSettings:
 def resolve_read_datagolf_settings(
     config: dict[str, Any] | None = None,
 ) -> ReadDataGolfSettings:
+    warnings.warn(
+        _DEPRECATION_MSG.format(name="resolve_read_datagolf_settings"),
+        DeprecationWarning,
+        stacklevel=2,
+    )
     cfg = config or {}
     return ReadDataGolfSettings(
         spreadsheet_id=resolve_setting(
@@ -108,6 +147,11 @@ class DkResultsSettings:
 def resolve_dk_results_settings(
     config: dict[str, Any] | None = None,
 ) -> DkResultsSettings:
+    warnings.warn(
+        _DEPRECATION_MSG.format(name="resolve_dk_results_settings"),
+        DeprecationWarning,
+        stacklevel=2,
+    )
     cfg = config or {}
     return DkResultsSettings(
         spreadsheet_id=resolve_setting(
@@ -151,6 +195,9 @@ class NbaSheetSettings:
 def resolve_nba_sheet_settings(
     config: dict[str, Any] | None = None,
 ) -> NbaSheetSettings:
+    warnings.warn(
+        _DEPRECATION_MSG.format(name="resolve_nba_sheet_settings"), DeprecationWarning, stacklevel=2
+    )
     cfg = config or {}
     return NbaSheetSettings(
         etr_username=resolve_setting(
