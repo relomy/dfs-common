@@ -7,6 +7,7 @@ Shared Sheets and Discord primitives for DFS tooling.
 - Format: `uv run ruff format .`
 - Lint: `uv run ruff check .`
 - Types: `uv run ty check`
+- Complexity Floor: `uv run xenon --max-absolute C src`
 - Tests: `uv run pytest`
 
 ## What's Inside

@@ -16,9 +16,9 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest",
-    "radon>=6.0.1",
     "ruff",
     "ty",
+    "xenon>=0.9.3",
 ]
 
 [tool.uv]

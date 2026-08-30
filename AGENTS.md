@@ -18,12 +18,7 @@ Apply them for all work under `dfs_common/`.
 - Ask before changing behavior that can affect downstream repos.
 
 ## Preferred Commands (Enforced-Lite)
-Use these defaults unless blocked by an environment issue:
-1. `uv sync`
-2. `uv run pytest`
-3. `uv run ruff format --check --exclude .ci .`
-4. `uv run ruff check`
-5. `uv run ty check`
+Use the commands in README.md's "Tooling" section as defaults, unless blocked by an environment issue.
 
 ## Change Boundaries
 - Keep edits in this repository unless the user explicitly asks for cross-repo changes.
@@ -32,7 +27,7 @@ Use these defaults unless blocked by an environment issue:
 ## Verification Before Completion
 Before claiming completion:
 1. Run relevant tests for touched functionality.
-2. Mandatory pre-merge gate: run `uv run ruff format --check --exclude .ci .` with the same priority as tests.
+2. Mandatory pre-merge gate: run `uv run ruff format .` with the same priority as tests.
 3. Run lint and type checks relevant to touched files.
 4. Report any failing checks with exact commands and failure summaries.
 
