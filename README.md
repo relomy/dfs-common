@@ -8,6 +8,7 @@ Shared Sheets and Discord primitives for DFS tooling.
 - Lint: `uv run ruff check .`
 - Types: `uv run ty check`
 - Complexity Floor: `uv run xenon --max-absolute C src`
+- Complexity Ratchet: `uv run complexity-ratchet --base origin/main --worktree`
 - Tests: `uv run pytest`
 
 ## What's Inside

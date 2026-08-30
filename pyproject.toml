@@ -19,11 +19,15 @@ dev = [
     "ruff",
     "ty",
     "xenon>=0.9.3",
+    "complexity-ratchet",
 ]
 
 [tool.uv]
 package = true
 default-groups = ["dev"]
+
+[tool.uv.sources]
+complexity-ratchet = { git = "https://github.com/relomy/complexity-ratchet", tag = "v0.1.0" }
 
 [build-system]
 requires = ["setuptools>=68"]

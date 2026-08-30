@@ -10,6 +10,7 @@ Apply them for all work under `dfs_common/`.
 - Package manager / runner: `uv`
 - Source code: `src/`
 - Tests: `tests/`
+- Complexity ratchet: `uv run complexity-ratchet --base origin/main --worktree`.
 
 ## Working Style
 - Make the smallest safe change that solves the request.
