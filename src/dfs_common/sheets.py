@@ -109,15 +109,15 @@ def _format_region_fits(
     return all(col_offset + format_cols <= len(row) for row in rows)
 
 
-def _apply_number_format(
+def _resolve_format_grid(
     resolve_grid_range: Callable[[str], dict[str, Any]],
     rows: list[list[dict[str, Any]]],
     grid_range: dict[str, Any],
     sheet_name: str,
     cell_range: str,
     format_range: str,
-    number_format: NumberFormat,
-) -> None:
+) -> dict[str, Any]:
+    """Resolve and validate `format_range` sits within `cell_range`'s grid; does not mutate `rows`."""
     target_range = format_range if "!" in format_range else f"{sheet_name}!{format_range}"
     format_grid = resolve_grid_range(target_range)
     if format_grid["sheetId"] != grid_range["sheetId"]:
@@ -132,11 +132,7 @@ def _apply_number_format(
     if not _format_region_fits(rows, row_offset, col_offset, format_rows, format_cols):
         raise ValueError(f"format range {format_range!r} must be within {cell_range!r}")
 
-    for r in range(format_rows):
-        for c in range(format_cols):
-            rows[row_offset + r][col_offset + c]["userEnteredFormat"] = {
-                "numberFormat": {"type": "NUMBER", "pattern": number_format.pattern}
-            }
+    return format_grid
 
 
 class SheetClient:
@@ -306,34 +302,42 @@ class SheetClient:
         sheet_name = cell_range.split("!", 1)[0]
 
         rows = [[_value_to_cell_data(value) for value in row] for row in values]
+
+        # updateCells' `fields` mask applies to every cell in `range`, not just
+        # the ones populated in `rows` — so values and formats are sent as
+        # separate requests (still one batchUpdate round trip) rather than one
+        # combined updateCells. Otherwise, a mask covering userEnteredFormat
+        # would clear the format on every cell in `cell_range` that isn't in
+        # `formats`, wiping out any pre-existing formatting on those cells.
+        requests: list[dict[str, Any]] = [
+            {
+                "updateCells": {
+                    "range": grid_range,
+                    "rows": [{"values": row} for row in rows],
+                    "fields": "userEnteredValue",
+                }
+            }
+        ]
         for format_range, number_format in formats:
-            _apply_number_format(
-                self._resolve_grid_range,
-                rows,
-                grid_range,
-                sheet_name,
-                cell_range,
-                format_range,
-                number_format,
+            format_grid = _resolve_format_grid(
+                self._resolve_grid_range, rows, grid_range, sheet_name, cell_range, format_range
             )
-
-        fields = "userEnteredValue"
-        if formats:
-            fields += ",userEnteredFormat.numberFormat"
-
-        body = {
-            "requests": [
+            requests.append(
                 {
-                    "updateCells": {
-                        "range": grid_range,
-                        "rows": [{"values": row} for row in rows],
-                        "fields": fields,
+                    "repeatCell": {
+                        "range": format_grid,
+                        "cell": {
+                            "userEnteredFormat": {
+                                "numberFormat": {"type": "NUMBER", "pattern": number_format.pattern}
+                            }
+                        },
+                        "fields": "userEnteredFormat.numberFormat",
                     }
                 }
-            ]
-        }
+            )
+
         self.service.spreadsheets().batchUpdate(
-            spreadsheetId=self.spreadsheet_id, body=body
+            spreadsheetId=self.spreadsheet_id, body={"requests": requests}
         ).execute()
 
     def clear_range(self, cell_range: str) -> None:
