@@ -51,7 +51,9 @@ jobs:
           fi
 
       - name: Complexity Ratchet
-        run: uv run python .github/complexity_ratchet.py
+        uses: relomy/complexity-ratchet@main
+        with:
+          python-command: "uv run python"
 
       - name: Pytest
         run: uv run pytest
