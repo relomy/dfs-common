@@ -89,6 +89,56 @@ def service_account_provider(
     return _provider
 
 
+def _value_to_cell_data(value: Any) -> dict[str, Any]:
+    if value is None or value == "":
+        return {"userEnteredValue": {"stringValue": ""}}
+    if isinstance(value, (int, float)):
+        return {"userEnteredValue": {"numberValue": value}}
+    return {"userEnteredValue": {"stringValue": str(value)}}
+
+
+def _format_region_fits(
+    rows: list[list[dict[str, Any]]],
+    row_offset: int,
+    col_offset: int,
+    format_rows: int,
+    format_cols: int,
+) -> bool:
+    if row_offset < 0 or col_offset < 0 or row_offset + format_rows > len(rows):
+        return False
+    return all(col_offset + format_cols <= len(row) for row in rows)
+
+
+def _apply_number_format(
+    resolve_grid_range: Callable[[str], dict[str, Any]],
+    rows: list[list[dict[str, Any]]],
+    grid_range: dict[str, Any],
+    sheet_name: str,
+    cell_range: str,
+    format_range: str,
+    number_format: NumberFormat,
+) -> None:
+    target_range = format_range if "!" in format_range else f"{sheet_name}!{format_range}"
+    format_grid = resolve_grid_range(target_range)
+    if format_grid["sheetId"] != grid_range["sheetId"]:
+        raise ValueError(
+            f"format range {format_range!r} must be on the same sheet as {cell_range!r}"
+        )
+
+    row_offset = format_grid["startRowIndex"] - grid_range["startRowIndex"]
+    col_offset = format_grid["startColumnIndex"] - grid_range["startColumnIndex"]
+    format_rows = format_grid["endRowIndex"] - format_grid["startRowIndex"]
+    format_cols = format_grid["endColumnIndex"] - format_grid["startColumnIndex"]
+    if not _format_region_fits(rows, row_offset, col_offset, format_rows, format_cols):
+        raise ValueError(f"format range {format_range!r} must be within {cell_range!r}")
+
+    for r in range(format_rows):
+        for c in range(format_cols):
+            rows[row_offset + r][col_offset + c]["userEnteredFormat"] = {
+                "numberFormat": {"type": "NUMBER", "pattern": number_format.pattern}
+            }
+
+
 class SheetClient:
     def __init__(
         self,
@@ -239,14 +289,6 @@ class SheetClient:
             "endColumnIndex": self._column_letters_to_index(end_match.group("col")),
         }
 
-    @staticmethod
-    def _value_to_cell_data(value: Any) -> dict[str, Any]:
-        if value is None or value == "":
-            return {"userEnteredValue": {"stringValue": ""}}
-        if isinstance(value, (int, float)):
-            return {"userEnteredValue": {"numberValue": value}}
-        return {"userEnteredValue": {"stringValue": str(value)}}
-
     def write_values_with_format(
         self,
         values: list[list[Any]],
@@ -263,33 +305,17 @@ class SheetClient:
         grid_range = self._resolve_grid_range(cell_range)
         sheet_name = cell_range.split("!", 1)[0]
 
-        rows = [[self._value_to_cell_data(value) for value in row] for row in values]
-
+        rows = [[_value_to_cell_data(value) for value in row] for row in values]
         for format_range, number_format in formats:
-            target_range = format_range if "!" in format_range else f"{sheet_name}!{format_range}"
-            format_grid = self._resolve_grid_range(target_range)
-            if format_grid["sheetId"] != grid_range["sheetId"]:
-                raise ValueError(
-                    f"format range {format_range!r} must be on the same sheet as {cell_range!r}"
-                )
-
-            row_offset = format_grid["startRowIndex"] - grid_range["startRowIndex"]
-            col_offset = format_grid["startColumnIndex"] - grid_range["startColumnIndex"]
-            format_rows = format_grid["endRowIndex"] - format_grid["startRowIndex"]
-            format_cols = format_grid["endColumnIndex"] - format_grid["startColumnIndex"]
-            if (
-                row_offset < 0
-                or col_offset < 0
-                or row_offset + format_rows > len(rows)
-                or any(col_offset + format_cols > len(row) for row in rows)
-            ):
-                raise ValueError(f"format range {format_range!r} must be within {cell_range!r}")
-
-            for r in range(format_rows):
-                for c in range(format_cols):
-                    rows[row_offset + r][col_offset + c]["userEnteredFormat"] = {
-                        "numberFormat": {"type": "NUMBER", "pattern": number_format.pattern}
-                    }
+            _apply_number_format(
+                self._resolve_grid_range,
+                rows,
+                grid_range,
+                sheet_name,
+                cell_range,
+                format_range,
+                number_format,
+            )
 
         fields = "userEnteredValue"
         if formats:
