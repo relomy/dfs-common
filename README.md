@@ -4,10 +4,11 @@ Shared Sheets and Discord primitives for DFS tooling.
 
 ## Tooling
 - Setup: `uv sync`
-- Format: `uv run ruff format .`
-- Lint: `uv run ruff check .`
-- Types: `uv run ty check`
-- Complexity Floor: `uv run xenon --max-absolute C src`
+- Format: `uv run --group quality ruff format .`
+- Lint: `uv run --group quality ruff check .`
+- Types: `uv run --group quality ty check`
+- Complexity Floor: `uv run --group quality xenon --max-absolute C src`
+- Complexity Ratchet: `uv run --group quality complexity-ratchet --base origin/main --worktree`
 - Tests: `uv run pytest`
 
 ## What's Inside

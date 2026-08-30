@@ -70,6 +70,14 @@ wheels = [
 ]
 
 [[package]]
+name = "complexity-ratchet"
+version = "0.1.0"
+source = { git = "https://github.com/relomy/complexity-ratchet?tag=v0.1.0#ceebd9a39366ebba45201bfcc832de55a0005f9a" }
+dependencies = [
+    { name = "radon" },
+]
+
+[[package]]
 name = "cryptography"
 version = "49.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -128,11 +136,14 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
-dev = [
-    { name = "pytest" },
+quality = [
+    { name = "complexity-ratchet" },
     { name = "ruff" },
     { name = "ty" },
     { name = "xenon" },
+]
+test = [
+    { name = "pytest" },
 ]
 
 [package.metadata]
@@ -148,12 +159,13 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [
-    { name = "pytest" },
+quality = [
+    { name = "complexity-ratchet", git = "https://github.com/relomy/complexity-ratchet?tag=v0.1.0" },
     { name = "ruff" },
     { name = "ty" },
     { name = "xenon", specifier = ">=0.9.3" },
 ]
+test = [{ name = "pytest" }]
 
 [[package]]
 name = "google-api-core"

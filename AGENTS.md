@@ -10,6 +10,8 @@ Apply them for all work under `dfs_common/`.
 - Package manager / runner: `uv`
 - Source code: `src/`
 - Tests: `tests/`
+- Complexity floor: `uv run --group quality xenon --max-absolute C src`.
+- Complexity ratchet: `uv run --group quality complexity-ratchet --base origin/main --worktree`.
 
 ## Working Style
 - Make the smallest safe change that solves the request.
@@ -27,8 +29,8 @@ Use the commands in README.md's "Tooling" section as defaults, unless blocked by
 ## Verification Before Completion
 Before claiming completion:
 1. Run relevant tests for touched functionality.
-2. Mandatory pre-merge gate: run `uv run ruff format .` with the same priority as tests.
-3. Run lint and type checks relevant to touched files.
+2. Mandatory pre-merge gate: run `uv run --group quality ruff format .` with the same priority as tests.
+3. Run quality and type checks relevant to touched files.
 4. Report any failing checks with exact commands and failure summaries.
 
 ## Commit Message Style
