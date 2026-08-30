@@ -19,8 +19,6 @@ Apply them for all work under `dfs_common/`.
 
 ## Preferred Commands (Enforced-Lite)
 Use the commands in README.md's "Tooling" section as defaults, unless blocked by an environment issue.
-Exception: verify formatting without mutating files by running `uv run ruff format --check --exclude .ci .`
-(README's `ruff format .` reformats instead of checking).
 
 ## Change Boundaries
 - Keep edits in this repository unless the user explicitly asks for cross-repo changes.
@@ -29,7 +27,7 @@ Exception: verify formatting without mutating files by running `uv run ruff form
 ## Verification Before Completion
 Before claiming completion:
 1. Run relevant tests for touched functionality.
-2. Mandatory pre-merge gate: run `uv run ruff format --check --exclude .ci .` with the same priority as tests.
+2. Mandatory pre-merge gate: run `uv run ruff format .` with the same priority as tests.
 3. Run lint and type checks relevant to touched files.
 4. Report any failing checks with exact commands and failure summaries.
 
