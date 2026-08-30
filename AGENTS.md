@@ -18,13 +18,9 @@ Apply them for all work under `dfs_common/`.
 - Ask before changing behavior that can affect downstream repos.
 
 ## Preferred Commands (Enforced-Lite)
-Use these defaults unless blocked by an environment issue:
-1. `uv sync`
-2. `uv run pytest`
-3. `uv run ruff format --check --exclude .ci .`
-4. `uv run ruff check`
-5. `uv run ty check`
-6. `uv run xenon --max-absolute C src`
+Use the commands in README.md's "Tooling" section as defaults, unless blocked by an environment issue.
+Exception: verify formatting without mutating files by running `uv run ruff format --check --exclude .ci .`
+(README's `ruff format .` reformats instead of checking).
 
 ## Change Boundaries
 - Keep edits in this repository unless the user explicitly asks for cross-repo changes.
