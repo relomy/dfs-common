@@ -1,3 +1,5 @@
+from typing import Any, cast
+
 import pytest
 
 from dfs_common import sheets
@@ -328,5 +330,8 @@ def test_write_values_with_format_raises_when_format_range_outside_values() -> N
 def test_write_values_with_format_rejects_non_user_entered_input_option() -> None:
     client = sheets.SheetClient(spreadsheet_id="abc", service=object())
 
+    # Simulates a caller that bypasses the Literal type (e.g. a dynamically
+    # loaded value); the runtime guard still has to catch it.
+    untyped_option = cast(Any, "RAW")
     with pytest.raises(NotImplementedError):
-        client.write_values_with_format([["x"]], "NBA!A1:A1", [], value_input_option="RAW")
+        client.write_values_with_format([["x"]], "NBA!A1:A1", [], value_input_option=untyped_option)

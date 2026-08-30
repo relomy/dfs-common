@@ -3,7 +3,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
@@ -252,7 +252,7 @@ class SheetClient:
         values: list[list[Any]],
         cell_range: str,
         formats: list[tuple[str, NumberFormat]],
-        value_input_option: str = "USER_ENTERED",
+        value_input_option: Literal["USER_ENTERED"] = "USER_ENTERED",
     ) -> None:
         if value_input_option != "USER_ENTERED":
             raise NotImplementedError(
