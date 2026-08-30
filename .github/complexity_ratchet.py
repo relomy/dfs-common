@@ -7,10 +7,21 @@ qualified name (module path + class + function/method name) so that renamed
 files or reordered code don't produce false positives as long as the block's
 name is stable.
 
+Only function/method blocks are compared. Radon's class-level "complexity" is
+an average of its methods' complexities (roughly ``avg(method_complexities) +
+1``), not a real measurement of anything a change touches directly: adding a
+single well-scoped method whose complexity is above the class's current
+average always raises that average, regardless of how clean the method is.
+Ratcheting on that number would punish normal class growth and reward
+gaming it (e.g. moving methods to module-level functions purely to dodge the
+average), so class blocks are excluded here; per-method/per-function
+complexity is where a real regression would show up anyway.
+
 Fails when:
-  - a block exists only at head and its complexity is worse than grade B
-    (i.e. complexity > 10), or
-  - a block exists at both revisions and its complexity increased.
+  - a function or method exists only at head and its complexity is worse
+    than grade B (i.e. complexity > 10), or
+  - a function or method exists at both revisions and its complexity
+    increased.
 
 Run as a script (``uv run python .github/complexity_ratchet.py``) or import
 ``compare_blocks``/``run`` for testing.
@@ -113,11 +124,20 @@ def run_radon_json(paths: list[Path], cwd: Path) -> dict:
 
 
 def flatten_blocks(radon_json: dict, root: Path) -> dict[str, dict]:
-    """Flatten Radon's JSON output into {qualified_name: block}, keyed by module + name."""
+    """Flatten Radon's JSON output into {qualified_name: block}, keyed by module + name.
+
+    Class-level entries are skipped: Radon reports a class's "complexity" as
+    an average over its methods, not a real measurement of any single change,
+    so ratcheting on it produces false positives (see module docstring).
+    Methods are unaffected -- Radon also lists them as their own top-level
+    entries alongside the class.
+    """
     blocks: dict[str, dict] = {}
     for file_path, entries in radon_json.items():
         module = Path(file_path).relative_to(root).as_posix()
         for entry in entries:
+            if entry.get("type") == "class":
+                continue
             qualified_name = _qualified_name(module, entry)
             blocks[qualified_name] = entry
     return blocks

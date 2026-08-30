@@ -22,6 +22,25 @@ def _block(name, complexity, rank, classname=None):
     return {"name": name, "complexity": complexity, "rank": rank, "classname": classname}
 
 
+def test_flatten_blocks_skips_class_entries():
+    radon_json = {
+        "/repo/pkg/mod.py": [
+            {"type": "class", "name": "Widget", "complexity": 4, "rank": "A"},
+            {
+                "type": "method",
+                "name": "render",
+                "complexity": 3,
+                "rank": "A",
+                "classname": "Widget",
+            },
+        ]
+    }
+
+    blocks = ratchet.flatten_blocks(radon_json, Path("/repo"))
+
+    assert list(blocks) == ["pkg/mod.py::Widget.render"]
+
+
 def test_new_messy_function_fails():
     base_blocks = {}
     head_blocks = {"pkg/mod.py::messy": _block("messy", 15, "C")}
@@ -115,6 +134,74 @@ def test_check_revisions_end_to_end(tmp_path):
 
     assert len(violations) == 1
     assert "messy" in violations[0].qualified_name
+
+
+def test_check_revisions_ignores_class_average_regression(tmp_path):
+    """A new method that is individually grade B, but pushes the *class's*
+    averaged complexity score up, must not fail the ratchet -- only a real
+    per-method/function regression should (see module docstring)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _init_repo(repo)
+
+    (repo / "mod.py").write_text(
+        "class Widget:\n"
+        "    def a(self):\n"
+        "        return 1\n"
+        "\n"
+        "    def b(self):\n"
+        "        if True:\n"
+        "            return 1\n"
+        "        return 2\n"
+        "\n"
+        "    def c(self):\n"
+        "        for i in range(3):\n"
+        "            if i:\n"
+        "                return i\n"
+        "        return 0\n"
+    )
+    _git(repo, "add", "mod.py")
+    _git(repo, "commit", "-q", "-m", "base")
+    base_rev = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+    (repo / "mod.py").write_text(
+        "class Widget:\n"
+        "    def a(self):\n"
+        "        return 1\n"
+        "\n"
+        "    def b(self):\n"
+        "        if True:\n"
+        "            return 1\n"
+        "        return 2\n"
+        "\n"
+        "    def c(self):\n"
+        "        for i in range(3):\n"
+        "            if i:\n"
+        "                return i\n"
+        "        return 0\n"
+        "\n"
+        "    def f(self, x):\n"
+        "        if x == 1:\n"
+        "            return 1\n"
+        "        if x == 2:\n"
+        "            return 2\n"
+        "        if x == 3:\n"
+        "            return 3\n"
+        "        if x == 4:\n"
+        "            return 4\n"
+        "        if x == 5:\n"
+        "            return 5\n"
+        "        return 0\n"
+    )
+    _git(repo, "add", "mod.py")
+    _git(repo, "commit", "-q", "-m", "add method f")
+    head_rev = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+    assert ratchet.check_revisions(base_rev, head_rev, repo_root=repo) == []
 
 
 def test_check_revisions_no_changed_python_files_passes(tmp_path):
