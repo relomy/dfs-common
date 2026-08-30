@@ -28,3 +28,7 @@ No changes to auth or `SheetClient` lifecycle; helpers accept an existing `servi
 ## Out of Scope
 - Formatting helpers like "Last Updated" values (remain app-specific).
 - Any change to existing auth or spreadsheet configuration.
+- App-specific *naming* of number formats (e.g. `SALARY`, `POINTS`) stays out of scope here.
+  A later, generic `SheetClient.write_values_with_format` + `NumberFormat` (`CURRENCY`,
+  `PERCENT`, `DECIMAL(n)`) mechanism (issue #9) is in scope: it's a display-shape
+  mechanism, not DFS vocabulary, so it doesn't reverse this note.

@@ -1,6 +1,7 @@
 import pytest
 
 from dfs_common import sheets
+from dfs_common.sheets import NumberFormat
 
 
 def test_find_sheet_id_uses_service() -> None:
@@ -163,3 +164,169 @@ def test_write_values_skips_expand_when_grid_is_large_enough() -> None:
     client.write_values([["x"]], "PGAWeekend!AA4:AM11")
 
     assert calls["batch"] == 0
+
+
+class _Req:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def execute(self):
+        return self.payload
+
+
+def _sheet_metadata(sheet_id=7, title="NBA", column_count=60):
+    return {
+        "sheets": [
+            {
+                "properties": {
+                    "title": title,
+                    "sheetId": sheet_id,
+                    "gridProperties": {"columnCount": column_count},
+                }
+            }
+        ]
+    }
+
+
+def test_number_format_pinned_patterns() -> None:
+    assert NumberFormat.CURRENCY.pattern == "$#,##0"
+    assert NumberFormat.PERCENT.pattern == "0.00%"
+    assert NumberFormat.DECIMAL(1).pattern == "0.0"
+    assert NumberFormat.DECIMAL(0).pattern == "0"
+
+
+def test_write_values_with_format_sends_single_batch_update() -> None:
+    calls = {"batch": []}
+
+    class _Sheets:
+        def get(self, spreadsheetId):
+            return _Req(_sheet_metadata())
+
+        def batchUpdate(self, spreadsheetId, body):
+            calls["batch"].append({"spreadsheetId": spreadsheetId, "body": body})
+            return _Req({})
+
+    class _Service:
+        def spreadsheets(self):
+            return _Sheets()
+
+    client = sheets.SheetClient(spreadsheet_id="abc", service=_Service())
+    client.write_values_with_format(
+        [["Alice", 100]],
+        "NBA!A2:B2",
+        [("B2", NumberFormat.CURRENCY)],
+    )
+
+    assert len(calls["batch"]) == 1
+    request = calls["batch"][0]["body"]["requests"][0]["updateCells"]
+    assert request["range"] == {
+        "sheetId": 7,
+        "startRowIndex": 1,
+        "endRowIndex": 2,
+        "startColumnIndex": 0,
+        "endColumnIndex": 2,
+    }
+    assert request["fields"] == "userEnteredValue,userEnteredFormat.numberFormat"
+
+    name_cell, salary_cell = request["rows"][0]["values"]
+    assert name_cell == {"userEnteredValue": {"stringValue": "Alice"}}
+    assert "userEnteredFormat" not in name_cell
+    assert salary_cell["userEnteredValue"] == {"numberValue": 100}
+    assert salary_cell["userEnteredFormat"] == {
+        "numberFormat": {"type": "NUMBER", "pattern": "$#,##0"}
+    }
+
+
+def test_write_values_with_format_coerces_str_int_float_and_empty() -> None:
+    class _Sheets:
+        def get(self, spreadsheetId):
+            return _Req(_sheet_metadata())
+
+        def batchUpdate(self, spreadsheetId, body):
+            self.last_body = body
+            return _Req({})
+
+    class _Service:
+        def __init__(self):
+            self.sheets_api = _Sheets()
+
+        def spreadsheets(self):
+            return self.sheets_api
+
+    service = _Service()
+    client = sheets.SheetClient(spreadsheet_id="abc", service=service)
+    client.write_values_with_format([["", 1, 2.5, "x"]], "NBA!A1:D1", [])
+
+    row = service.sheets_api.last_body["requests"][0]["updateCells"]["rows"][0]["values"]
+    assert row[0] == {"userEnteredValue": {"stringValue": ""}}
+    assert row[1] == {"userEnteredValue": {"numberValue": 1}}
+    assert row[2] == {"userEnteredValue": {"numberValue": 2.5}}
+    assert row[3] == {"userEnteredValue": {"stringValue": "x"}}
+
+
+def test_write_values_with_format_fields_omit_number_format_when_no_formats() -> None:
+    class _Sheets:
+        def get(self, spreadsheetId):
+            return _Req(_sheet_metadata())
+
+        def batchUpdate(self, spreadsheetId, body):
+            self.last_body = body
+            return _Req({})
+
+    class _Service:
+        def __init__(self):
+            self.sheets_api = _Sheets()
+
+        def spreadsheets(self):
+            return self.sheets_api
+
+    service = _Service()
+    client = sheets.SheetClient(spreadsheet_id="abc", service=service)
+    client.write_values_with_format([["x"]], "NBA!A1:A1", [])
+
+    request = service.sheets_api.last_body["requests"][0]["updateCells"]
+    assert request["fields"] == "userEnteredValue"
+
+
+def test_write_values_with_format_raises_when_sheet_not_found() -> None:
+    class _Sheets:
+        def get(self, spreadsheetId):
+            return _Req({"sheets": []})
+
+    class _Service:
+        def spreadsheets(self):
+            return _Sheets()
+
+    client = sheets.SheetClient(spreadsheet_id="abc", service=_Service())
+
+    with pytest.raises(ValueError, match="could not resolve sheetId"):
+        client.write_values_with_format([["x"]], "NBA!A1:A1", [])
+
+
+def test_write_values_with_format_raises_when_format_range_outside_values() -> None:
+    class _Sheets:
+        def get(self, spreadsheetId):
+            return _Req(_sheet_metadata())
+
+        def batchUpdate(self, spreadsheetId, body):
+            return _Req({})
+
+    class _Service:
+        def spreadsheets(self):
+            return _Sheets()
+
+    client = sheets.SheetClient(spreadsheet_id="abc", service=_Service())
+
+    with pytest.raises(ValueError, match="must be within"):
+        client.write_values_with_format(
+            [["Alice"]],
+            "NBA!A1:A1",
+            [("B1", NumberFormat.CURRENCY)],
+        )
+
+
+def test_write_values_with_format_rejects_non_user_entered_input_option() -> None:
+    client = sheets.SheetClient(spreadsheet_id="abc", service=object())
+
+    with pytest.raises(NotImplementedError):
+        client.write_values_with_format([["x"]], "NBA!A1:A1", [], value_input_option="RAW")

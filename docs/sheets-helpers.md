@@ -37,3 +37,27 @@ gids = get_sheet_gids(service, "spreadsheet-id")
 ## Notes
 - These helpers are intentionally minimal and do not handle auth or retries.
 - Pass in the same service you already use for `SheetClient` or direct API calls.
+
+## `SheetClient.write_values_with_format(values, cell_range, formats, value_input_option="USER_ENTERED")`
+
+Writes `values` to `cell_range` and applies a `NumberFormat` to selected cells within
+that range, in a single `batchUpdate` call (`updateCells`), instead of a separate
+`values().update()` plus a separate formatting call.
+
+`NumberFormat` is a small set of pinned, generic display-shape patterns —
+`NumberFormat.CURRENCY`, `NumberFormat.PERCENT`, and `NumberFormat.DECIMAL(n)` — not DFS
+concepts like "salary" or "points". A consuming repo maps its own columns onto these.
+
+```python
+from dfs_common.sheets import NumberFormat
+
+client.write_values_with_format(
+    [["Alice", 50000]],
+    "Lineup!A2:B2",
+    [("B2", NumberFormat.CURRENCY)],
+)
+```
+
+`formats` is a list of `(range, NumberFormat)` pairs; each range must fall within
+`cell_range` on the same sheet. `write_values()` itself is unchanged and keeps using
+`values().update()`.
