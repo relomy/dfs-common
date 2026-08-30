@@ -136,12 +136,14 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
-dev = [
+quality = [
     { name = "complexity-ratchet" },
-    { name = "pytest" },
     { name = "ruff" },
     { name = "ty" },
     { name = "xenon" },
+]
+test = [
+    { name = "pytest" },
 ]
 
 [package.metadata]
@@ -157,13 +159,13 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [
+quality = [
     { name = "complexity-ratchet", git = "https://github.com/relomy/complexity-ratchet?tag=v0.1.0" },
-    { name = "pytest" },
     { name = "ruff" },
     { name = "ty" },
     { name = "xenon", specifier = ">=0.9.3" },
 ]
+test = [{ name = "pytest" }]
 
 [[package]]
 name = "google-api-core"
