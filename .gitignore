@@ -1,4 +1,6 @@
 .venv/
+.claude/
+.agents/
 .ruff_cache/
 .pytest_cache/
 .worktrees/
