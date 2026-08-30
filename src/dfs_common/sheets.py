@@ -1,8 +1,9 @@
 import logging
 import re
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar, Literal
 
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
@@ -14,6 +15,32 @@ DEFAULT_SCOPES = [
 
 CredentialsProvider = Callable[[], Any]
 _RANGE_RE = re.compile(r"^(?:(?P<sheet>[^!]+)!)?(?P<start>[A-Z]+)\d*(?::(?P<end>[A-Z]+)\d*)?$")
+_CELL_REF_RE = re.compile(r"^(?P<col>[A-Z]+)(?P<row>\d+)$")
+
+
+@dataclass(frozen=True)
+class NumberFormat:
+    """A Google Sheets number-format pattern, named by display shape.
+
+    These are generic (any spreadsheet's currency/percent/decimal column can
+    use them) rather than DFS-domain concepts; naming a format e.g. ``SALARY``
+    is deliberately out of scope here and stays in each consuming repo.
+    """
+
+    pattern: str
+
+    CURRENCY: ClassVar["NumberFormat"]
+    PERCENT: ClassVar["NumberFormat"]
+
+    @staticmethod
+    def DECIMAL(places: int) -> "NumberFormat":
+        if places < 0:
+            raise ValueError("places must be >= 0")
+        return NumberFormat("0" if places == 0 else "0." + "0" * places)
+
+
+NumberFormat.CURRENCY = NumberFormat("$#,##0")
+NumberFormat.PERCENT = NumberFormat("0.00%")
 
 
 def normalize_range(cell_range: str, sheet_name: str | None) -> str:
@@ -60,6 +87,56 @@ def service_account_provider(
         return build("sheets", "v4", credentials=credentials, cache_discovery=False)
 
     return _provider
+
+
+def _value_to_cell_data(value: Any) -> dict[str, Any]:
+    if value is None or value == "":
+        return {"userEnteredValue": {"stringValue": ""}}
+    if isinstance(value, (int, float)):
+        return {"userEnteredValue": {"numberValue": value}}
+    return {"userEnteredValue": {"stringValue": str(value)}}
+
+
+def _format_region_fits(
+    rows: list[list[dict[str, Any]]],
+    row_offset: int,
+    col_offset: int,
+    format_rows: int,
+    format_cols: int,
+) -> bool:
+    if row_offset < 0 or col_offset < 0 or row_offset + format_rows > len(rows):
+        return False
+    return all(col_offset + format_cols <= len(row) for row in rows)
+
+
+def _apply_number_format(
+    resolve_grid_range: Callable[[str], dict[str, Any]],
+    rows: list[list[dict[str, Any]]],
+    grid_range: dict[str, Any],
+    sheet_name: str,
+    cell_range: str,
+    format_range: str,
+    number_format: NumberFormat,
+) -> None:
+    target_range = format_range if "!" in format_range else f"{sheet_name}!{format_range}"
+    format_grid = resolve_grid_range(target_range)
+    if format_grid["sheetId"] != grid_range["sheetId"]:
+        raise ValueError(
+            f"format range {format_range!r} must be on the same sheet as {cell_range!r}"
+        )
+
+    row_offset = format_grid["startRowIndex"] - grid_range["startRowIndex"]
+    col_offset = format_grid["startColumnIndex"] - grid_range["startColumnIndex"]
+    format_rows = format_grid["endRowIndex"] - format_grid["startRowIndex"]
+    format_cols = format_grid["endColumnIndex"] - format_grid["startColumnIndex"]
+    if not _format_region_fits(rows, row_offset, col_offset, format_rows, format_cols):
+        raise ValueError(f"format range {format_range!r} must be within {cell_range!r}")
+
+    for r in range(format_rows):
+        for c in range(format_cols):
+            rows[row_offset + r][col_offset + c]["userEnteredFormat"] = {
+                "numberFormat": {"type": "NUMBER", "pattern": number_format.pattern}
+            }
 
 
 class SheetClient:
@@ -183,6 +260,81 @@ class SheetClient:
             .execute()
         )
         self.logger.debug("%s cells updated for %s", cell_range, result.get("updatedCells"))
+
+    def _resolve_grid_range(self, cell_range: str) -> dict[str, Any]:
+        if "!" not in cell_range:
+            raise ValueError(f"cell_range must include a sheet name, got {cell_range!r}")
+        sheet_name, ref = cell_range.split("!", 1)
+        start_ref, _, end_ref = ref.partition(":")
+        end_ref = end_ref or start_ref
+
+        start_match = _CELL_REF_RE.match(start_ref)
+        end_match = _CELL_REF_RE.match(end_ref)
+        if not start_match or not end_match:
+            raise ValueError(
+                f"cell_range must use A1 notation with explicit row numbers, got {cell_range!r}"
+            )
+
+        sheet_id = self.find_sheet_id(sheet_name)
+        if sheet_id is None:
+            raise ValueError(f"could not resolve sheetId for sheet {sheet_name!r}")
+
+        start_row = int(start_match.group("row"))
+        end_row = int(end_match.group("row"))
+        return {
+            "sheetId": sheet_id,
+            "startRowIndex": start_row - 1,
+            "endRowIndex": end_row,
+            "startColumnIndex": self._column_letters_to_index(start_match.group("col")) - 1,
+            "endColumnIndex": self._column_letters_to_index(end_match.group("col")),
+        }
+
+    def write_values_with_format(
+        self,
+        values: list[list[Any]],
+        cell_range: str,
+        formats: list[tuple[str, NumberFormat]],
+        value_input_option: Literal["USER_ENTERED"] = "USER_ENTERED",
+    ) -> None:
+        if value_input_option != "USER_ENTERED":
+            raise NotImplementedError(
+                "write_values_with_format only supports value_input_option='USER_ENTERED'"
+            )
+
+        self._ensure_column_capacity(cell_range)
+        grid_range = self._resolve_grid_range(cell_range)
+        sheet_name = cell_range.split("!", 1)[0]
+
+        rows = [[_value_to_cell_data(value) for value in row] for row in values]
+        for format_range, number_format in formats:
+            _apply_number_format(
+                self._resolve_grid_range,
+                rows,
+                grid_range,
+                sheet_name,
+                cell_range,
+                format_range,
+                number_format,
+            )
+
+        fields = "userEnteredValue"
+        if formats:
+            fields += ",userEnteredFormat.numberFormat"
+
+        body = {
+            "requests": [
+                {
+                    "updateCells": {
+                        "range": grid_range,
+                        "rows": [{"values": row} for row in rows],
+                        "fields": fields,
+                    }
+                }
+            ]
+        }
+        self.service.spreadsheets().batchUpdate(
+            spreadsheetId=self.spreadsheet_id, body=body
+        ).execute()
 
     def clear_range(self, cell_range: str) -> None:
         result = (
