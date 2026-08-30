@@ -24,6 +24,7 @@ Use these defaults unless blocked by an environment issue:
 3. `uv run ruff format --check --exclude .ci .`
 4. `uv run ruff check`
 5. `uv run ty check`
+6. `uv run xenon --max-absolute C src`
 
 ## Change Boundaries
 - Keep edits in this repository unless the user explicitly asks for cross-repo changes.
