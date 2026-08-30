@@ -197,7 +197,8 @@ def test_number_format_pinned_patterns() -> None:
     assert NumberFormat.DECIMAL(0).pattern == "0"
 
 
-def test_write_values_with_format_sends_single_batch_update() -> None:
+def _write_values_with_format_batch_requests(values, cell_range, formats):
+    """Drive write_values_with_format and return the requests from its single batchUpdate call."""
     calls = {"batch": []}
 
     class _Sheets:
@@ -213,29 +214,62 @@ def test_write_values_with_format_sends_single_batch_update() -> None:
             return _Sheets()
 
     client = sheets.SheetClient(spreadsheet_id="abc", service=_Service())
-    client.write_values_with_format(
+    client.write_values_with_format(values, cell_range, formats)
+
+    assert len(calls["batch"]) == 1
+    return calls["batch"][0]["body"]["requests"]
+
+
+def test_write_values_with_format_sends_single_batch_update() -> None:
+    # One batchUpdate call (one API round trip), but two requests within it:
+    # values are written with a fields mask that never mentions format, and
+    # the format is applied to just the target cell via a separate repeatCell
+    # request — so cells outside `formats` never have their format touched.
+    requests = _write_values_with_format_batch_requests(
         [["Alice", 100]],
         "NBA!A2:B2",
         [("B2", NumberFormat.CURRENCY)],
     )
+    assert len(requests) == 2
 
-    assert len(calls["batch"]) == 1
-    request = calls["batch"][0]["body"]["requests"][0]["updateCells"]
-    assert request["range"] == {
+    update_cells = requests[0]["updateCells"]
+    assert update_cells["range"] == {
         "sheetId": 7,
         "startRowIndex": 1,
         "endRowIndex": 2,
         "startColumnIndex": 0,
         "endColumnIndex": 2,
     }
-    assert request["fields"] == "userEnteredValue,userEnteredFormat.numberFormat"
+    assert update_cells["fields"] == "userEnteredValue"
 
-    name_cell, salary_cell = request["rows"][0]["values"]
+    name_cell, salary_cell = update_cells["rows"][0]["values"]
     assert name_cell == {"userEnteredValue": {"stringValue": "Alice"}}
+    assert salary_cell == {"userEnteredValue": {"numberValue": 100}}
+
+
+def test_write_values_with_format_scopes_format_to_a_repeat_cell_request() -> None:
+    requests = _write_values_with_format_batch_requests(
+        [["Alice", 100]],
+        "NBA!A2:B2",
+        [("B2", NumberFormat.CURRENCY)],
+    )
+
+    update_cells = requests[0]["updateCells"]
+    name_cell, salary_cell = update_cells["rows"][0]["values"]
     assert "userEnteredFormat" not in name_cell
-    assert salary_cell["userEnteredValue"] == {"numberValue": 100}
-    assert salary_cell["userEnteredFormat"] == {
-        "numberFormat": {"type": "NUMBER", "pattern": "$#,##0"}
+    assert "userEnteredFormat" not in salary_cell
+
+    repeat_cell = requests[1]["repeatCell"]
+    assert repeat_cell["range"] == {
+        "sheetId": 7,
+        "startRowIndex": 1,
+        "endRowIndex": 2,
+        "startColumnIndex": 1,
+        "endColumnIndex": 2,
+    }
+    assert repeat_cell["fields"] == "userEnteredFormat.numberFormat"
+    assert repeat_cell["cell"] == {
+        "userEnteredFormat": {"numberFormat": {"type": "NUMBER", "pattern": "$#,##0"}}
     }
 
 
