@@ -158,9 +158,16 @@ class SheetClient:
         return self._service
 
     def find_sheet_id(self, title: str, *, partial: bool = False) -> int | None:
-        sheet_metadata = (
-            self.service.spreadsheets().get(spreadsheetId=self.spreadsheet_id).execute()
-        )
+        sheet_metadata = self._get_sheet_metadata()
+        return self._find_sheet_id_in_metadata(sheet_metadata, title, partial=partial)
+
+    def _get_sheet_metadata(self) -> dict[str, Any]:
+        return self.service.spreadsheets().get(spreadsheetId=self.spreadsheet_id).execute()
+
+    @staticmethod
+    def _find_sheet_id_in_metadata(
+        sheet_metadata: dict[str, Any], title: str, *, partial: bool = False
+    ) -> int | None:
         for sheet in sheet_metadata.get("sheets", []):
             sheet_title = sheet["properties"]["title"]
             if partial:
@@ -188,28 +195,28 @@ class SheetClient:
             return None
         return sheet_name, cls._column_letters_to_index(end_col)
 
-    def _ensure_column_capacity(self, cell_range: str) -> None:
+    def _ensure_column_capacity(self, cell_range: str) -> dict[str, Any] | None:
         parsed = self._required_column_count(cell_range)
         if not parsed:
-            return
+            return None
         sheet_name, required_columns = parsed
         if not sheet_name:
-            return
+            return None
         spreadsheets_api = self.service.spreadsheets()
         if not hasattr(spreadsheets_api, "get") or not hasattr(spreadsheets_api, "batchUpdate"):
-            return
-        sheet_metadata = spreadsheets_api.get(spreadsheetId=self.spreadsheet_id).execute()
+            return None
+        sheet_metadata = self._get_sheet_metadata()
         for sheet in sheet_metadata.get("sheets", []):
             props = sheet.get("properties", {})
             if props.get("title") != sheet_name:
                 continue
             sheet_id = props.get("sheetId")
             if not isinstance(sheet_id, int):
-                return
+                return sheet_metadata
             grid_props = props.get("gridProperties", {})
             current_columns = int(grid_props.get("columnCount", 0))
             if current_columns >= required_columns:
-                return
+                return sheet_metadata
             body = {
                 "requests": [
                     {
@@ -234,7 +241,8 @@ class SheetClient:
                 required_columns,
                 cell_range,
             )
-            return
+            return sheet_metadata
+        return sheet_metadata
 
     def write_values(
         self,
@@ -257,10 +265,11 @@ class SheetClient:
         )
         self.logger.debug("%s cells updated for %s", cell_range, result.get("updatedCells"))
 
-    def _resolve_grid_range(self, cell_range: str) -> dict[str, Any]:
+    @classmethod
+    def _parse_grid_range(cls, cell_range: str, sheet_id: int) -> dict[str, Any]:
         if "!" not in cell_range:
             raise ValueError(f"cell_range must include a sheet name, got {cell_range!r}")
-        sheet_name, ref = cell_range.split("!", 1)
+        _, ref = cell_range.split("!", 1)
         start_ref, _, end_ref = ref.partition(":")
         end_ref = end_ref or start_ref
 
@@ -271,19 +280,49 @@ class SheetClient:
                 f"cell_range must use A1 notation with explicit row numbers, got {cell_range!r}"
             )
 
-        sheet_id = self.find_sheet_id(sheet_name)
-        if sheet_id is None:
-            raise ValueError(f"could not resolve sheetId for sheet {sheet_name!r}")
-
         start_row = int(start_match.group("row"))
         end_row = int(end_match.group("row"))
         return {
             "sheetId": sheet_id,
             "startRowIndex": start_row - 1,
             "endRowIndex": end_row,
-            "startColumnIndex": self._column_letters_to_index(start_match.group("col")) - 1,
-            "endColumnIndex": self._column_letters_to_index(end_match.group("col")),
+            "startColumnIndex": cls._column_letters_to_index(start_match.group("col")) - 1,
+            "endColumnIndex": cls._column_letters_to_index(end_match.group("col")),
         }
+
+    def _resolve_grid_range(
+        self, cell_range: str, *, sheet_metadata: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        if "!" not in cell_range:
+            raise ValueError(f"cell_range must include a sheet name, got {cell_range!r}")
+        sheet_name = cell_range.split("!", 1)[0]
+        if sheet_metadata is None:
+            sheet_id = self.find_sheet_id(sheet_name)
+        else:
+            sheet_id = self._find_sheet_id_in_metadata(sheet_metadata, sheet_name)
+        if sheet_id is None:
+            raise ValueError(f"could not resolve sheetId for sheet {sheet_name!r}")
+        return self._parse_grid_range(cell_range, sheet_id)
+
+    @classmethod
+    def _resolve_format_grid_without_metadata(
+        cls,
+        rows: list[list[dict[str, Any]]],
+        grid_range: dict[str, Any],
+        sheet_name: str,
+        cell_range: str,
+        format_range: str,
+    ) -> dict[str, Any]:
+        target_range = format_range if "!" in format_range else f"{sheet_name}!{format_range}"
+        format_sheet_name = target_range.split("!", 1)[0]
+        format_grid = cls._parse_grid_range(target_range, grid_range["sheetId"])
+        if format_sheet_name != sheet_name:
+            raise ValueError(
+                f"format range {format_range!r} must be on the same sheet as {cell_range!r}"
+            )
+        return _resolve_format_grid(
+            lambda _: format_grid, rows, grid_range, sheet_name, cell_range, format_range
+        )
 
     def write_values_with_format(
         self,
@@ -297,8 +336,8 @@ class SheetClient:
                 "write_values_with_format only supports value_input_option='USER_ENTERED'"
             )
 
-        self._ensure_column_capacity(cell_range)
-        grid_range = self._resolve_grid_range(cell_range)
+        sheet_metadata = self._ensure_column_capacity(cell_range)
+        grid_range = self._resolve_grid_range(cell_range, sheet_metadata=sheet_metadata)
         sheet_name = cell_range.split("!", 1)[0]
 
         rows = [[_value_to_cell_data(value) for value in row] for row in values]
@@ -319,8 +358,12 @@ class SheetClient:
             }
         ]
         for format_range, number_format in formats:
-            format_grid = _resolve_format_grid(
-                self._resolve_grid_range, rows, grid_range, sheet_name, cell_range, format_range
+            format_grid = self._resolve_format_grid_without_metadata(
+                rows,
+                grid_range,
+                sheet_name,
+                cell_range,
+                format_range,
             )
             requests.append(
                 {

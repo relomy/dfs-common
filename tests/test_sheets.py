@@ -220,6 +220,55 @@ def _write_values_with_format_batch_requests(values, cell_range, formats):
     return calls["batch"][0]["body"]["requests"]
 
 
+def test_write_values_with_format_reads_sheet_metadata_once_for_multiple_formats() -> None:
+    calls = {"metadata": 0}
+
+    class _Sheets:
+        def get(self, spreadsheetId):
+            calls["metadata"] += 1
+            return _Req(_sheet_metadata())
+
+        def batchUpdate(self, spreadsheetId, body):
+            return _Req({})
+
+    class _Service:
+        def spreadsheets(self):
+            return _Sheets()
+
+    client = sheets.SheetClient(spreadsheet_id="abc", service=_Service())
+    client.write_values_with_format(
+        [["Alice", 100, 0.5]],
+        "NBA!A2:C2",
+        [("NBA!B2", NumberFormat.CURRENCY), ("C2", NumberFormat.PERCENT)],
+    )
+
+    assert calls["metadata"] == 1
+
+
+def test_write_values_with_format_rejects_cross_sheet_format_range() -> None:
+    metadata = {
+        "sheets": [
+            {"properties": {"title": "NBA", "sheetId": 7}},
+            {"properties": {"title": "NFL", "sheetId": 8}},
+        ]
+    }
+
+    class _Sheets:
+        def get(self, spreadsheetId):
+            return _Req(metadata)
+
+    class _Service:
+        def spreadsheets(self):
+            return _Sheets()
+
+    client = sheets.SheetClient(spreadsheet_id="abc", service=_Service())
+
+    with pytest.raises(ValueError, match="same sheet"):
+        client.write_values_with_format(
+            [["Alice"]], "NBA!A2:A2", [("NFL!A2", NumberFormat.CURRENCY)]
+        )
+
+
 def test_write_values_with_format_sends_single_batch_update() -> None:
     # One batchUpdate call (one API round trip), but two requests within it:
     # values are written with a fields mask that never mentions format, and
