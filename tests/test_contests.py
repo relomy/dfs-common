@@ -1,5 +1,8 @@
 import datetime as dt
 import sqlite3
+from contextlib import closing
+
+import pytest
 
 from dfs_common import contests
 
@@ -32,6 +35,54 @@ def test_init_schema_and_upsert_roundtrip(tmp_path):
     row = contests.get_live_contest(db_path, sport="GOLF")
     assert row is not None
     assert row.dk_id == 101
+
+
+def test_init_schema_closes_connection(monkeypatch, tmp_path):
+    real_conn = sqlite3.connect(":memory:")
+
+    class TrackedConnection:
+        closed = False
+
+        def __getattr__(self, name):
+            return getattr(real_conn, name)
+
+        def close(self):
+            self.closed = True
+            real_conn.close()
+
+    conn = TrackedConnection()
+    monkeypatch.setattr(contests, "_connect", lambda _path: conn)
+
+    contests.init_schema(tmp_path / "contests.db")
+
+    assert conn.closed is True
+
+
+def test_init_schema_closes_connection_on_error(monkeypatch, tmp_path):
+    real_conn = sqlite3.connect(":memory:")
+
+    class TrackedConnection:
+        closed = False
+
+        def __getattr__(self, name):
+            return getattr(real_conn, name)
+
+        def close(self):
+            self.closed = True
+            real_conn.close()
+
+    conn = TrackedConnection()
+    monkeypatch.setattr(contests, "_connect", lambda _path: conn)
+
+    def raise_error(_conn):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(contests, "_get_schema_version", raise_error)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        contests.init_schema(tmp_path / "contests.db")
+
+    assert conn.closed is True
 
 
 def test_live_contest_prefers_status_live(tmp_path):
@@ -96,7 +147,7 @@ def test_init_schema_does_not_duplicate_version_rows(tmp_path):
     db_path = tmp_path / "contests.db"
     contests.init_schema(db_path)
     contests.init_schema(db_path)  # second call must skip already-applied migrations
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn:
         count = conn.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0]
     assert count == 1
 
@@ -118,14 +169,14 @@ def test_init_schema_applies_new_migration_on_existing_db(tmp_path):
         contests._MIGRATIONS[:] = original
 
     assert applied == ["v2"]
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn:
         version = conn.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
     assert version == 2
 
 
 def test_init_schema_migrates_legacy_table_without_updated_at(tmp_path):
     db_path = tmp_path / "contests.db"
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn:
         conn.execute(
             """
             CREATE TABLE contests (

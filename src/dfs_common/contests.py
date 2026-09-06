@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import dataclasses
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -30,6 +31,18 @@ class ContestRow:
 
 def _connect(db_path: Path) -> sqlite3.Connection:
     return sqlite3.connect(db_path)
+
+
+@contextmanager
+def _open_connection(db_path: Path) -> Iterator[sqlite3.Connection]:
+    conn = _connect(db_path)
+    try:
+        yield conn
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def _migration_v1(conn: sqlite3.Connection) -> None:
@@ -84,7 +97,7 @@ def _set_schema_version(conn: sqlite3.Connection, version: int) -> None:
 
 def init_schema(db_path: Path | None = None) -> Path:
     path = db_path or contests_db_path()
-    with _connect(path) as conn:
+    with _open_connection(path) as conn:
         current = _get_schema_version(conn)
         for version, run in sorted(_MIGRATIONS, key=lambda m: m[0]):
             if version > current:
@@ -119,7 +132,7 @@ def upsert_contests(db_path: Path | None, rows: Iterable[dict]) -> None:
         f"ON CONFLICT(dk_id) DO UPDATE SET {assignments}, "
         "updated_at=datetime('now', 'localtime')"
     )
-    with _connect(path) as conn:
+    with _open_connection(path) as conn:
         for row in rows:
             missing = [col for col in columns if col not in row]
             if missing:
@@ -150,7 +163,7 @@ def update_contest_status(
         return 0
     set_clause = ", ".join(f"{col}=?" for col in fields)
     values = list(fields.values()) + [dk_id]
-    with _connect(path) as conn:
+    with _open_connection(path) as conn:
         cur = conn.execute(
             f"UPDATE contests SET {set_clause}, "
             "updated_at=datetime('now', 'localtime') WHERE dk_id=?",
@@ -192,7 +205,7 @@ def get_live_contest(
 ) -> ContestRow | None:
     path = db_path or contests_db_path()
     min_fee = entry_fee_min or 0
-    with _connect(path) as conn:
+    with _open_connection(path) as conn:
         base = (
             "SELECT dk_id, sport, name, start_date, draft_group, total_prizes, entries, "
             "positions_paid, entry_fee, entry_count, max_entry_count, completed, status "
@@ -221,7 +234,7 @@ def get_live_contests(
 ) -> list[ContestRow]:
     path = db_path or contests_db_path()
     min_fee = entry_fee_min or 0
-    with _connect(path) as conn:
+    with _open_connection(path) as conn:
         if sports is None:
             rows = conn.execute(
                 "SELECT DISTINCT sport FROM contests WHERE name LIKE ? AND completed=0",
