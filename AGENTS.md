@@ -57,7 +57,7 @@ Default label vocabulary — `needs-triage`, `needs-info`, `ready-for-agent`, `r
 
 ### Domain docs
 
-Single-context — one `CONTEXT.md` + `docs/adr/` at repo root. See `docs/agents/domain.md`.
+Single-context — one root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
 
 ## Release Coordination
 
