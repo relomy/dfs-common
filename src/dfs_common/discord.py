@@ -97,7 +97,7 @@ class WebhookSender:
     def send_components(self, components: list[dict]) -> None:
         """Send a Components V2 message; raise ``WebhookSendError`` if not delivered."""
         parts = urlsplit(self.webhook)
-        query = "&".join(filter(None, [parts.query, "with_components=true"]))
+        query = "&".join(filter(None, [parts.query, "with_components=true", "wait=true"]))
         url = urlunsplit(parts._replace(query=query))
         self._post(url, {"components": components, "flags": IS_COMPONENTS_V2})
 

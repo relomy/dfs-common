@@ -5,7 +5,8 @@
 ### Added
 - `WebhookSender.send_components(components)` posts a Discord Components V2
   message (the components plus the `IS_COMPONENTS_V2` flag, no `content`) to the
-  webhook URL with `?with_components=true` appended. It never chunks, retries a
+  webhook URL with `?with_components=true&wait=true` appended (`wait=true` makes
+  Discord report a message that failed to save). It never chunks, retries a
   429 once like `send_message`, and raises `WebhookSendError` on failure.
 
 ### Changed (behaviour change for callers)

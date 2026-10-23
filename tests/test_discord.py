@@ -131,8 +131,11 @@ COMPONENTS = [{"type": 17, "components": [{"type": 10, "content": "hi"}]}]
 @pytest.mark.parametrize(
     ("webhook", "expected_url"),
     [
-        ("http://example/hook", "http://example/hook?with_components=true"),
-        ("http://example/hook?thread_id=9", "http://example/hook?thread_id=9&with_components=true"),
+        ("http://example/hook", "http://example/hook?with_components=true&wait=true"),
+        (
+            "http://example/hook?thread_id=9",
+            "http://example/hook?thread_id=9&with_components=true&wait=true",
+        ),
     ],
 )
 def test_send_components_posts_v2_payload(monkeypatch, webhook, expected_url):
@@ -182,7 +185,7 @@ def test_send_components_retries_rate_limit_then_succeeds(monkeypatch):
 
     discord.WebhookSender("http://example").send_components(COMPONENTS)
 
-    assert urls == ["http://example?with_components=true"] * 2
+    assert urls == ["http://example?with_components=true&wait=true"] * 2
 
 
 def test_send_components_raises_when_rate_limit_retry_fails(monkeypatch):
