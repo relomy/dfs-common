@@ -1,9 +1,16 @@
 import logging
 import time
 from collections.abc import Iterable
+from urllib.parse import urlsplit, urlunsplit
 
 import requests
 from requests.exceptions import RequestException
+
+IS_COMPONENTS_V2 = 1 << 15
+
+
+class WebhookSendError(Exception):
+    """A Discord webhook message was not delivered."""
 
 
 class WebhookSender:
@@ -55,7 +62,47 @@ class WebhookSender:
         if buf:
             yield buf
 
+    def _post(self, url: str, payload: dict) -> None:
+        """POST ``payload`` with one 429 retry; raise ``WebhookSendError`` on failure."""
+        logger = self.logger
+        try:
+            resp = requests.post(url, json=payload, timeout=15)
+        except RequestException as ex:
+            logger.error("Discord webhook network error: %s", ex)
+            raise WebhookSendError(f"Discord webhook network error: {ex}") from ex
+
+        if resp.status_code == 429:
+            retry_after = 0.5
+            try:
+                ra = resp.headers.get("Retry-After") or resp.json().get("retry_after")
+                if ra is not None:
+                    retry_after = float(ra)
+            except Exception:
+                pass
+            logger.warning("Discord rate limited; sleeping for %.2fs", retry_after)
+            time.sleep(retry_after)
+            try:
+                resp = requests.post(url, json=payload, timeout=15)
+            except RequestException as ex:
+                logger.error("Discord webhook retry failed: %s", ex)
+                raise WebhookSendError(f"Discord webhook retry failed: {ex}") from ex
+
+        if not (200 <= resp.status_code < 300):
+            body = getattr(resp, "text", "<no body>")[:500]
+            logger.error("Discord webhook post failed (status=%s): %s", resp.status_code, body)
+            raise WebhookSendError(
+                f"Discord webhook post failed (status={resp.status_code}): {body}"
+            )
+
+    def send_components(self, components: list[dict]) -> None:
+        """Send a Components V2 message; raise ``WebhookSendError`` if not delivered."""
+        parts = urlsplit(self.webhook)
+        query = "&".join(filter(None, [parts.query, "with_components=true", "wait=true"]))
+        url = urlunsplit(parts._replace(query=query))
+        self._post(url, {"components": components, "flags": IS_COMPONENTS_V2})
+
     def send_message(self, message: str) -> None:
+        """Send ``message``; raise ``WebhookSendError`` if it was not delivered."""
         logger = self.logger
         chunks = [c for c in self._chunk_message(str(message) or "") if c.strip()]
         if not self.chunk_messages:
@@ -69,33 +116,6 @@ class WebhookSender:
         for idx, chunk in enumerate(chunks, start=1):
             content = chunk if total == 1 else f"(part {idx}/{total})\n{chunk}"
             payload = {"content": content}
-            try:
-                resp = requests.post(self.webhook, json=payload, timeout=15)
-            except RequestException as ex:
-                logger.error("Discord webhook network error: %s", ex)
-                continue
-
-            if resp.status_code == 429:
-                retry_after = 0.5
-                try:
-                    ra = resp.headers.get("Retry-After") or resp.json().get("retry_after")
-                    if ra is not None:
-                        retry_after = float(ra)
-                except Exception:
-                    pass
-                logger.warning("Discord rate limited; sleeping for %.2fs", retry_after)
-                time.sleep(retry_after)
-                try:
-                    resp = requests.post(self.webhook, json=payload, timeout=15)
-                except RequestException as ex:
-                    logger.error("Discord webhook retry failed: %s", ex)
-                    continue
-
-            if not (200 <= resp.status_code < 300):
-                logger.error(
-                    "Discord webhook post failed (status=%s): %s",
-                    resp.status_code,
-                    getattr(resp, "text", "<no body>")[:500],
-                )
-            elif total > 1:
+            self._post(self.webhook, payload)
+            if total > 1:
                 time.sleep(0.35)

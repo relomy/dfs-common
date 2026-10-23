@@ -26,11 +26,14 @@ Use the commands in README.md's "Tooling" section as defaults, unless blocked by
 - Coordinate downstream updates only when changing the public API, dependency contract, or supported Python range.
 
 ## Verification Before Completion
-Before claiming completion:
+Check commands are listed in `docs/TESTING.md`. Before claiming completion:
 1. Run relevant tests for touched functionality.
 2. Mandatory pre-merge gate: run `uv run --group quality ruff format .` with the same priority as tests.
 3. Run quality and type checks relevant to touched files.
 4. Report any failing checks with exact commands and failure summaries.
+
+## Branches
+- No merge commits: rebase feature branches onto their integration branch, then merge with `git merge --ff-only`.
 
 ## Commit Message Style
 - Required format: `type(scope): short summary`
