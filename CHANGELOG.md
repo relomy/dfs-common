@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-10-23
+
+- Includes the sqlite connection close fix (9888fb5) in contests helpers, not previously released.
+- Since v0.1.3: SheetClient reuses spreadsheet metadata for formatted writes (v0.1.4, #16).
+
 ### Added
 - `WebhookSender.send_components(components)` posts a Discord Components V2
   message (the components plus the `IS_COMPONENTS_V2` flag, no `content`) to the

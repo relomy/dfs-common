@@ -35,9 +35,10 @@ For each release:
 
 1. Update `project.version` in `pyproject.toml`.
 2. Update and commit `uv.lock`.
-3. Run the required formatting, linting, type-checking, complexity, and test commands.
-4. Push the release commit and create an annotated, immutable tag.
-5. Do not move or reuse an existing release tag.
+3. Move the Unreleased entries in `CHANGELOG.md` under the new version heading, and leave an empty `## Unreleased` heading above it.
+4. Run the required formatting, linting, type-checking, complexity, and test commands.
+5. Push the release commit and create an annotated, immutable tag.
+6. Do not move or reuse an existing release tag.
 
 Sister repositories consume `dfs-common` through release tags and commit their own
 resulting `uv.lock` files. Routine releases do not require updates to sister repositories.
