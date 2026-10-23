@@ -1,5 +1,7 @@
 import logging
 
+import pytest
+
 from dfs_common import discord
 
 
@@ -72,3 +74,52 @@ def test_webhook_sender_skips_empty_message(monkeypatch, caplog):
         sender.send_message("")
 
     assert "empty message" in caplog.text.lower()
+
+
+def test_webhook_sender_raises_on_network_error(monkeypatch):
+    def fake_post(*_args, **_kwargs):
+        raise discord.RequestException("boom")
+
+    monkeypatch.setattr(discord.requests, "post", fake_post)
+
+    sender = discord.WebhookSender("http://example")
+    with pytest.raises(discord.WebhookSendError, match="boom"):
+        sender.send_message("hello")
+
+
+@pytest.mark.parametrize("status", [400, 404, 500, 503])
+def test_webhook_sender_raises_on_error_status(monkeypatch, status):
+    monkeypatch.setattr(
+        discord.requests, "post", lambda *_a, **_k: _Resp(status_code=status, text="nope")
+    )
+
+    sender = discord.WebhookSender("http://example")
+    with pytest.raises(discord.WebhookSendError, match=f"status={status}"):
+        sender.send_message("hello")
+
+
+def test_webhook_sender_raises_when_rate_limit_retry_fails(monkeypatch):
+    responses = iter([_Resp(status_code=429, headers={"Retry-After": "0"}), _Resp(status_code=500)])
+    monkeypatch.setattr(discord.requests, "post", lambda *_a, **_k: next(responses))
+    monkeypatch.setattr(discord.time, "sleep", lambda *_: None)
+
+    sender = discord.WebhookSender("http://example")
+    with pytest.raises(discord.WebhookSendError, match="status=500"):
+        sender.send_message("hello")
+
+
+def test_webhook_sender_raises_when_rate_limit_retry_hits_network_error(monkeypatch):
+    calls = []
+
+    def fake_post(*_a, **_k):
+        calls.append(1)
+        if len(calls) == 1:
+            return _Resp(status_code=429, headers={"Retry-After": "0"})
+        raise discord.RequestException("down")
+
+    monkeypatch.setattr(discord.requests, "post", fake_post)
+    monkeypatch.setattr(discord.time, "sleep", lambda *_: None)
+
+    sender = discord.WebhookSender("http://example")
+    with pytest.raises(discord.WebhookSendError, match="down"):
+        sender.send_message("hello")

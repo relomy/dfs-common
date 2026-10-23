@@ -6,6 +6,10 @@ import requests
 from requests.exceptions import RequestException
 
 
+class WebhookSendError(Exception):
+    """A Discord webhook message was not delivered."""
+
+
 class WebhookSender:
     def __init__(
         self,
@@ -56,6 +60,7 @@ class WebhookSender:
             yield buf
 
     def send_message(self, message: str) -> None:
+        """Send ``message``; raise ``WebhookSendError`` if it was not delivered."""
         logger = self.logger
         chunks = [c for c in self._chunk_message(str(message) or "") if c.strip()]
         if not self.chunk_messages:
@@ -73,7 +78,7 @@ class WebhookSender:
                 resp = requests.post(self.webhook, json=payload, timeout=15)
             except RequestException as ex:
                 logger.error("Discord webhook network error: %s", ex)
-                continue
+                raise WebhookSendError(f"Discord webhook network error: {ex}") from ex
 
             if resp.status_code == 429:
                 retry_after = 0.5
@@ -89,13 +94,13 @@ class WebhookSender:
                     resp = requests.post(self.webhook, json=payload, timeout=15)
                 except RequestException as ex:
                     logger.error("Discord webhook retry failed: %s", ex)
-                    continue
+                    raise WebhookSendError(f"Discord webhook retry failed: {ex}") from ex
 
             if not (200 <= resp.status_code < 300):
-                logger.error(
-                    "Discord webhook post failed (status=%s): %s",
-                    resp.status_code,
-                    getattr(resp, "text", "<no body>")[:500],
+                body = getattr(resp, "text", "<no body>")[:500]
+                logger.error("Discord webhook post failed (status=%s): %s", resp.status_code, body)
+                raise WebhookSendError(
+                    f"Discord webhook post failed (status={resp.status_code}): {body}"
                 )
             elif total > 1:
                 time.sleep(0.35)
