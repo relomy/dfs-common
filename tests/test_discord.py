@@ -123,3 +123,72 @@ def test_webhook_sender_raises_when_rate_limit_retry_hits_network_error(monkeypa
     sender = discord.WebhookSender("http://example")
     with pytest.raises(discord.WebhookSendError, match="down"):
         sender.send_message("hello")
+
+
+COMPONENTS = [{"type": 17, "components": [{"type": 10, "content": "hi"}]}]
+
+
+@pytest.mark.parametrize(
+    ("webhook", "expected_url"),
+    [
+        ("http://example/hook", "http://example/hook?with_components=true"),
+        ("http://example/hook?thread_id=9", "http://example/hook?thread_id=9&with_components=true"),
+    ],
+)
+def test_send_components_posts_v2_payload(monkeypatch, webhook, expected_url):
+    sent = []
+
+    def fake_post(url, json=None, timeout=None):
+        sent.append((url, json))
+        return _Resp(status_code=204, text="")
+
+    monkeypatch.setattr(discord.requests, "post", fake_post)
+
+    discord.WebhookSender(webhook).send_components(COMPONENTS)
+
+    assert sent == [(expected_url, {"components": COMPONENTS, "flags": 32768})]
+
+
+def test_send_components_raises_on_network_error(monkeypatch):
+    def fake_post(*_a, **_k):
+        raise discord.RequestException("boom")
+
+    monkeypatch.setattr(discord.requests, "post", fake_post)
+
+    with pytest.raises(discord.WebhookSendError, match="boom"):
+        discord.WebhookSender("http://example").send_components(COMPONENTS)
+
+
+@pytest.mark.parametrize("status", [400, 404, 500, 503])
+def test_send_components_raises_on_error_status(monkeypatch, status):
+    monkeypatch.setattr(
+        discord.requests, "post", lambda *_a, **_k: _Resp(status_code=status, text="nope")
+    )
+
+    with pytest.raises(discord.WebhookSendError, match=f"status={status}"):
+        discord.WebhookSender("http://example").send_components(COMPONENTS)
+
+
+def test_send_components_retries_rate_limit_then_succeeds(monkeypatch):
+    urls = []
+    responses = iter([_Resp(status_code=429, headers={"Retry-After": "0"}), _Resp(status_code=200)])
+
+    def fake_post(url, **_k):
+        urls.append(url)
+        return next(responses)
+
+    monkeypatch.setattr(discord.requests, "post", fake_post)
+    monkeypatch.setattr(discord.time, "sleep", lambda *_: None)
+
+    discord.WebhookSender("http://example").send_components(COMPONENTS)
+
+    assert urls == ["http://example?with_components=true"] * 2
+
+
+def test_send_components_raises_when_rate_limit_retry_fails(monkeypatch):
+    responses = iter([_Resp(status_code=429, headers={"Retry-After": "0"}), _Resp(status_code=500)])
+    monkeypatch.setattr(discord.requests, "post", lambda *_a, **_k: next(responses))
+    monkeypatch.setattr(discord.time, "sleep", lambda *_: None)
+
+    with pytest.raises(discord.WebhookSendError, match="status=500"):
+        discord.WebhookSender("http://example").send_components(COMPONENTS)
