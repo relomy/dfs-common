@@ -10,8 +10,7 @@ Apply them for all work under `dfs_common/`.
 - Package manager / runner: `uv`
 - Source code: `src/`
 - Tests: `tests/`
-- Complexity floor: `uv run --group quality xenon --max-absolute C src`.
-- Complexity ratchet: `uv run --group quality complexity-ratchet --base origin/main --worktree`.
+- Complexity limits and ratchet checks are listed in `docs/TESTING.md`.
 
 ## Working Style
 - Make the smallest safe change that solves the request.
@@ -19,34 +18,16 @@ Apply them for all work under `dfs_common/`.
 - Avoid unrelated refactors.
 
 ## Preferred Commands (Enforced-Lite)
-Use the commands in README.md's "Tooling" section as defaults, unless blocked by an environment issue.
+Use the commands in `docs/TESTING.md` as defaults, unless blocked by an environment issue.
 
 ## Change Boundaries
 - Keep edits in this repository unless the user explicitly asks for cross-repo changes.
 - Coordinate downstream updates only when changing the public API, dependency contract, or supported Python range.
 
-## Verification Before Completion
-Check commands are listed in `docs/TESTING.md`. Before claiming completion:
-1. Run relevant tests for touched functionality.
-2. Mandatory pre-merge gate: run `uv run --group quality ruff format .` with the same priority as tests.
-3. Run quality and type checks relevant to touched files.
-4. Report any failing checks with exact commands and failure summaries.
+## Task-triggered guidance
+- For verification or completion work, follow [`docs/TESTING.md`](docs/TESTING.md), which owns setup, checks, enforcement, and completion gates.
+- For branch/base/rebase/merge, commit, PR/review, or handoff work, start with [`docs/WORKFLOW.md`](docs/WORKFLOW.md) for applicable existing guidance.
 
-## Branches
-- No merge commits: rebase feature branches onto their integration branch, then merge with `git merge --ff-only`.
-
-## Commit Message Style
-- Required format: `type(scope): short summary`
-- Use lowercase `type` (`feat`, `fix`, `test`, `docs`, `chore`, etc.)
-- Keep summary imperative and concise.
-- Non-conforming commit messages are not allowed.
-
-## Output Expectations
-In the final response, include:
-1. What changed (files and behavior).
-2. What commands were run.
-3. What passed or failed.
-4. Any follow-up risk or next step, if applicable.
 
 ## Agent skills
 
