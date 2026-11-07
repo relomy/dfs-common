@@ -1,12 +1,31 @@
 import logging
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from urllib.parse import urlsplit, urlunsplit
 
 import requests
 from requests.exceptions import RequestException
 
 IS_COMPONENTS_V2 = 1 << 15
+
+
+def _split_long_paragraph(p: str, limit: int) -> Iterator[str]:
+    """Split one over-limit paragraph on line breaks, then hard-wrap over-long lines."""
+    cur = ""
+    for line in p.splitlines():
+        cand = line if not cur else (cur + "\n" + line)
+        if len(cand) <= limit:
+            cur = cand
+            continue
+        if cur:
+            yield cur
+        remaining = line
+        while len(remaining) > limit:
+            yield remaining[:limit]
+            remaining = remaining[limit:]
+        cur = remaining
+    if cur:
+        yield cur
 
 
 class WebhookSendError(Exception):
@@ -30,35 +49,19 @@ class WebhookSender:
             yield ""
             return
 
-        parts = text.split("\n\n")
         buf = ""
-        for p in parts:
+        for p in text.split("\n\n"):
             candidate = p if not buf else (buf + "\n\n" + p)
             if len(candidate) <= limit:
                 buf = candidate
+                continue
+            if buf:
+                yield buf
+                buf = ""
+            if len(p) <= limit:
+                yield p
             else:
-                if buf:
-                    yield buf
-                    buf = ""
-                if len(p) <= limit:
-                    yield p
-                else:
-                    lines = p.splitlines()
-                    cur = ""
-                    for line in lines:
-                        cand = line if not cur else (cur + "\n" + line)
-                        if len(cand) <= limit:
-                            cur = cand
-                        else:
-                            if cur:
-                                yield cur
-                            remaining = line
-                            while len(remaining) > limit:
-                                yield remaining[:limit]
-                                remaining = remaining[limit:]
-                            cur = remaining
-                    if cur:
-                        yield cur
+                yield from _split_long_paragraph(p, limit)
         if buf:
             yield buf
 
