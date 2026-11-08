@@ -38,16 +38,10 @@ def parse_int(value: Any) -> int:
     return int(str(value).strip())
 
 
-def resolve_setting(
-    *,
-    name: str,
-    env_name: str | None,
-    config: dict[str, Any],
-    default: Any = None,
-    required: bool = False,
-    parser: Callable[[Any], Any] | None = None,
+def _lookup_setting(
+    *, name: str, env_name: str | None, config: dict[str, Any], default: Any
 ) -> Any:
-    """Resolve setting using env > config > default precedence."""
+    """Return the first present value from env, then config, then default."""
     sentinel = object()
     value: Any = sentinel
     if env_name:
@@ -58,6 +52,20 @@ def resolve_setting(
         value = config[name]
     if value is sentinel:
         value = default
+    return value
+
+
+def resolve_setting(
+    *,
+    name: str,
+    env_name: str | None,
+    config: dict[str, Any],
+    default: Any = None,
+    required: bool = False,
+    parser: Callable[[Any], Any] | None = None,
+) -> Any:
+    """Resolve setting using env > config > default precedence."""
+    value = _lookup_setting(name=name, env_name=env_name, config=config, default=default)
     if required and (value is None or value == ""):
         key_hint = f"{name}" + (f" / {env_name}" if env_name else "")
         raise RuntimeError(f"Missing required config value: {key_hint}")
