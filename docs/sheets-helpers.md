@@ -38,6 +38,19 @@ gids = get_sheet_gids(service, "spreadsheet-id")
 - These helpers are intentionally minimal and do not handle auth or retries.
 - Pass in the same service you already use for `SheetClient` or direct API calls.
 
+## `SheetClient(..., num_retries=0)`
+
+Set `num_retries` to retry transient errors (5xx, 429, rate-limit 403, and
+connection or timeout errors) on every `SheetClient` call. Each request is sent
+through googleapiclient's `execute(num_retries=N)`, which waits
+`random() * 2**n` seconds before retry `n` (up to 2, 4, 8, ... seconds).
+`num_retries=5` waits at most 62 seconds in total. The default `0` sends one
+attempt and calls `execute()` with no arguments. The module-level helpers above
+do not retry.
+
+Every request `SheetClient` sends is idempotent (absolute updates, clears and
+reads), so a retry after a write Google already applied is harmless.
+
 ## `SheetClient.write_values_with_format(values, cell_range, formats, value_input_option="USER_ENTERED")`
 
 Writes `values` to `cell_range` and applies a `NumberFormat` to selected cells within

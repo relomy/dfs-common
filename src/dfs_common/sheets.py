@@ -143,11 +143,31 @@ class SheetClient:
         service: Any | None = None,
         credentials_provider: CredentialsProvider | None = None,
         logger: logging.Logger | None = None,
+        num_retries: int = 0,
     ) -> None:
+        if num_retries < 0:
+            raise ValueError("num_retries must be >= 0")
         self.spreadsheet_id = spreadsheet_id
         self.logger = logger or logging.getLogger(__name__)
+        self.num_retries = num_retries
         self._service = service
         self._credentials_provider = credentials_provider
+
+    def _execute(self, request: Any) -> Any:
+        """Run an API request, retrying transient errors when `num_retries` > 0.
+
+        googleapiclient's `execute(num_retries=N)` retries 5xx, 429 and
+        rate-limit 403 responses, plus connection and timeout errors, with
+        randomized exponential backoff. The argument is passed only when set so
+        the default call stays `execute()`.
+
+        A retried request may run twice if Google applied it before failing, so
+        only idempotent requests (absolute updates, clears, reads) belong here;
+        `values.append` or `appendDimension` would need different handling.
+        """
+        if self.num_retries:
+            return request.execute(num_retries=self.num_retries)
+        return request.execute()
 
     @property
     def service(self) -> Any:
@@ -162,7 +182,7 @@ class SheetClient:
         return self._find_sheet_id_in_metadata(sheet_metadata, title, partial=partial)
 
     def _get_sheet_metadata(self) -> dict[str, Any]:
-        return self.service.spreadsheets().get(spreadsheetId=self.spreadsheet_id).execute()
+        return self._execute(self.service.spreadsheets().get(spreadsheetId=self.spreadsheet_id))
 
     @staticmethod
     def _find_sheet_id_in_metadata(
@@ -230,10 +250,12 @@ class SheetClient:
                     }
                 ]
             }
-            spreadsheets_api.batchUpdate(
-                spreadsheetId=self.spreadsheet_id,
-                body=body,
-            ).execute()
+            self._execute(
+                spreadsheets_api.batchUpdate(
+                    spreadsheetId=self.spreadsheet_id,
+                    body=body,
+                )
+            )
             self.logger.info(
                 "Expanded sheet %s columns from %d to %d for range %s",
                 sheet_name,
@@ -252,7 +274,7 @@ class SheetClient:
     ) -> None:
         self._ensure_column_capacity(cell_range)
         body = {"values": values}
-        result = (
+        result = self._execute(
             self.service.spreadsheets()
             .values()
             .update(
@@ -261,7 +283,6 @@ class SheetClient:
                 valueInputOption=value_input_option,
                 body=body,
             )
-            .execute()
         )
         self.logger.debug("%s cells updated for %s", cell_range, result.get("updatedCells"))
 
@@ -379,12 +400,14 @@ class SheetClient:
                 }
             )
 
-        self.service.spreadsheets().batchUpdate(
-            spreadsheetId=self.spreadsheet_id, body={"requests": requests}
-        ).execute()
+        self._execute(
+            self.service.spreadsheets().batchUpdate(
+                spreadsheetId=self.spreadsheet_id, body={"requests": requests}
+            )
+        )
 
     def clear_range(self, cell_range: str) -> None:
-        result = (
+        result = self._execute(
             self.service.spreadsheets()
             .values()
             .clear(
@@ -392,15 +415,13 @@ class SheetClient:
                 range=cell_range,
                 body={},
             )
-            .execute()
         )
         self.logger.debug("Range %s cleared", result.get("clearedRange"))
 
     def get_values(self, cell_range: str) -> list[list[Any]]:
-        result = (
+        result = self._execute(
             self.service.spreadsheets()
             .values()
             .get(spreadsheetId=self.spreadsheet_id, range=cell_range)
-            .execute()
         )
         return result.get("values", [])
