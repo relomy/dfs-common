@@ -2,7 +2,18 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-12
+
 - Adopts py-standard v0.3.0.
+
+### Changed
+- Each `SheetClient` now builds its spreadsheets and values resources once,
+  fetches masked sheet properties once per client, and keeps them updated after
+  resizes; `find_sheet_id` refetches once on a miss, and `get_sheet_gids` and
+  `get_first_sheet_name` use the same field mask (#37, #38). There is no public
+  interface change; the effect is fewer Sheets requests and a lower memory
+  peak. A client does not see a sheet resized by another process during its
+  lifetime.
 
 ### Changed (behaviour change for callers)
 - `load_json_config` now raises `TypeError` instead of `RuntimeError` when the
