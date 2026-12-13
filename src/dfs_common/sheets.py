@@ -1,23 +1,83 @@
 import logging
+import random
 import re
+import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Literal
+from urllib.parse import quote
 
+import requests
+from google.auth.transport.requests import AuthorizedSession
 from google.oauth2 import service_account
-from googleapiclient.discovery import build
 
 DEFAULT_SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
     "https://www.googleapis.com/auth/drive",
 ]
 
+# Returns a `requests`-style session (`request(method, url, params=, json=, timeout=)`)
+# that authorizes each request, e.g. google-auth's `AuthorizedSession`.
 CredentialsProvider = Callable[[], Any]
 _RANGE_RE = re.compile(r"^(?:(?P<sheet>[^!]+)!)?(?P<start>[A-Z]+)\d*(?::(?P<end>[A-Z]+)\d*)?$")
 _CELL_REF_RE = re.compile(r"^(?P<col>[A-Z]+)(?P<row>\d+)$")
 # Field mask for metadata requests: sheet titles, IDs and grid size only.
 _SHEET_PROPERTIES_FIELDS = "sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))"
+_SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets"
+# googleapiclient's default socket timeout, kept so a stalled request still fails.
+_REQUEST_TIMEOUT_SECONDS = 60
+# Connection failures, including one dropped mid-response, and timeouts.
+_TRANSIENT_ERRORS = (
+    requests.ConnectionError,
+    requests.exceptions.ChunkedEncodingError,
+    requests.Timeout,
+)
+
+
+class SheetsApiError(Exception):
+    """A Sheets API request failed with a non-2xx response.
+
+    `status` is the HTTP status code, `reason` Google's error reason (the first
+    ``errors[].reason`` if present, else the error ``status`` such as
+    ``INVALID_ARGUMENT``; empty if the body carried neither) and `message` Google's
+    error message (or the raw body when it is not Google's JSON error shape).
+    """
+
+    def __init__(self, status: int, reason: str, message: str, *, method: str, url: str):
+        self.status = status
+        self.reason = reason
+        self.message = message
+        self.method = method
+        self.url = url
+        detail = f": {reason}" if reason else ""
+        super().__init__(f"Sheets API {method} {url} returned {status}{detail}: {message}")
+
+    @classmethod
+    def from_response(cls, response: Any, *, method: str, url: str) -> "SheetsApiError":
+        status = int(response.status_code)
+        try:
+            error = response.json()["error"]
+        except (ValueError, KeyError, TypeError):
+            error = None
+        if not isinstance(error, dict):
+            body = response.content.decode("utf-8", "replace") if response.content else ""
+            return cls(status, "", body, method=method, url=url)
+        errors = error.get("errors")
+        first = errors[0] if isinstance(errors, list) and errors else None
+        first_reason = first.get("reason") if isinstance(first, dict) else None
+        reason = first_reason or error.get("status") or ""
+        return cls(status, reason, error.get("message", ""), method=method, url=url)
+
+
+_RATE_LIMIT_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded"})
+
+
+def _is_retryable(error: SheetsApiError) -> bool:
+    """429, 5xx and rate-limit 403s are transient, as in googleapiclient's `_should_retry_response`."""
+    if error.status == 403:
+        return error.reason in _RATE_LIMIT_REASONS
+    return error.status == 429 or error.status >= 500
 
 
 @dataclass(frozen=True)
@@ -51,29 +111,6 @@ def normalize_range(cell_range: str, sheet_name: str | None) -> str:
     return f"{sheet_name}!{cell_range}"
 
 
-def _sheet_properties_request(spreadsheets_api: Any, spreadsheet_id: str) -> Any:
-    """Build a metadata request that asks only for sheet properties."""
-    return spreadsheets_api.get(spreadsheetId=spreadsheet_id, fields=_SHEET_PROPERTIES_FIELDS)
-
-
-def get_sheet_gids(service: Any, spreadsheet_id: str) -> dict[str, int]:
-    sheet_metadata = _sheet_properties_request(service.spreadsheets(), spreadsheet_id).execute()
-    sheets = sheet_metadata.get("sheets", [])
-    gids: dict[str, int] = {}
-    for entry in sheets:
-        props = entry.get("properties", {})
-        title = props.get("title")
-        sheet_id = props.get("sheetId")
-        if isinstance(title, str) and isinstance(sheet_id, int):
-            gids[title] = sheet_id
-    return gids
-
-
-def get_first_sheet_name(service: Any, spreadsheet_id: str) -> str:
-    sheet_metadata = _sheet_properties_request(service.spreadsheets(), spreadsheet_id).execute()
-    return sheet_metadata.get("sheets", [])[0]["properties"]["title"]
-
-
 def service_account_provider(
     secret_file: str = "client_secret.json",
     scopes: Iterable[str] = DEFAULT_SCOPES,
@@ -91,7 +128,7 @@ def service_account_provider(
         credentials = service_account.Credentials.from_service_account_file(
             secret_path, scopes=list(scopes)
         )
-        return build("sheets", "v4", credentials=credentials, cache_discovery=False)
+        return AuthorizedSession(credentials)
 
     return _provider
 
@@ -147,56 +184,103 @@ class SheetClient:
         self,
         spreadsheet_id: str,
         *,
-        service: Any | None = None,
+        session: Any | None = None,
         credentials_provider: CredentialsProvider | None = None,
         logger: logging.Logger | None = None,
         num_retries: int = 0,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         if num_retries < 0:
             raise ValueError("num_retries must be >= 0")
         self.spreadsheet_id = spreadsheet_id
         self.logger = logger or logging.getLogger(__name__)
         self.num_retries = num_retries
-        self._service = service
+        self._session = session
         self._credentials_provider = credentials_provider
-        self._spreadsheets_resource: Any | None = None
-        self._values_resource: Any | None = None
+        self._sleep = sleep
         self._sheet_metadata: dict[str, Any] | None = None
 
-    def _execute(self, request: Any) -> Any:
-        """Run an API request, retrying transient errors when `num_retries` > 0.
+    def _get_session(self) -> Any:
+        """Create the HTTP session once, on first need, and reuse it for every request."""
+        if self._session is None:
+            if self._credentials_provider is None:
+                raise RuntimeError("No Sheets session or credentials provider configured")
+            self._session = self._credentials_provider()
+        return self._session
 
-        googleapiclient's `execute(num_retries=N)` retries 5xx, 429 and
-        rate-limit 403 responses, plus connection and timeout errors, with
-        randomized exponential backoff. The argument is passed only when set so
-        the default call stays `execute()`.
+    def _spreadsheet_url(self, suffix: str = "") -> str:
+        return f"{_SHEETS_API}/{quote(self.spreadsheet_id, safe='')}{suffix}"
+
+    def _values_url(self, cell_range: str, action: str = "") -> str:
+        return self._spreadsheet_url(f"/values/{quote(cell_range, safe='')}{action}")
+
+    def _request(
+        self,
+        method: str,
+        url: str,
+        *,
+        params: dict[str, str] | None = None,
+        json: Any = None,
+    ) -> dict[str, Any]:
+        """Send one Sheets API request, retrying transient failures up to `num_retries` times.
+
+        Retries match googleapiclient's `execute(num_retries=N)`: 429, 5xx and
+        rate-limit 403 (`rateLimitExceeded`, `userRateLimitExceeded`) responses
+        and connection or timeout errors are retried after sleeping
+        `random() * 2**n` seconds before retry `n`; other 4xx responses are not.
+        A non-2xx response raises `SheetsApiError`; a connection error left
+        after the last retry propagates unchanged.
 
         A retried request may run twice if Google applied it before failing, so
         only idempotent requests (absolute updates, clears, reads) belong here;
         `values.append` or `appendDimension` would need different handling.
         """
-        if self.num_retries:
-            return request.execute(num_retries=self.num_retries)
-        return request.execute()
+        session = self._get_session()
+        for attempt in range(self.num_retries + 1):
+            if attempt:
+                delay = random.random() * 2**attempt
+                self.logger.warning(
+                    "Sleeping %.2f seconds before retry %d of %d for %s %s",
+                    delay,
+                    attempt,
+                    self.num_retries,
+                    method,
+                    url,
+                )
+                self._sleep(delay)
+            last_attempt = attempt == self.num_retries
+            try:
+                response = session.request(
+                    method, url, params=params, json=json, timeout=_REQUEST_TIMEOUT_SECONDS
+                )
+            except _TRANSIENT_ERRORS:
+                if last_attempt:
+                    raise
+                continue
+            if 200 <= response.status_code < 300:
+                return response.json() if response.content else {}
+            error = SheetsApiError.from_response(response, method=method, url=url)
+            if last_attempt or not _is_retryable(error):
+                raise error
+        raise AssertionError("unreachable")  # pragma: no cover
 
-    @property
-    def service(self) -> Any:
-        if self._service is None:
-            if self._credentials_provider is None:
-                raise RuntimeError("No Sheets service or credentials provider configured")
-            self._service = self._credentials_provider()
-        return self._service
+    def get_sheet_gids(self) -> dict[str, int]:
+        """Map each sheet's title to its sheet ID (gid), from the stored sheet properties.
 
-    def _spreadsheets_api(self) -> Any:
-        """Build the spreadsheets resource once and reuse it for every request."""
-        if self._spreadsheets_resource is None:
-            self._spreadsheets_resource = self.service.spreadsheets()
-        return self._spreadsheets_resource
+        Only entries with a string title and an integer ID are included.
+        """
+        gids: dict[str, int] = {}
+        for entry in self._get_sheet_metadata().get("sheets", []):
+            props = entry.get("properties", {})
+            title = props.get("title")
+            sheet_id = props.get("sheetId")
+            if isinstance(title, str) and isinstance(sheet_id, int):
+                gids[title] = sheet_id
+        return gids
 
-    def _values_api(self) -> Any:
-        if self._values_resource is None:
-            self._values_resource = self._spreadsheets_api().values()
-        return self._values_resource
+    def get_first_sheet_name(self) -> str:
+        """Return the first sheet's title, from the stored sheet properties."""
+        return self._get_sheet_metadata().get("sheets", [])[0]["properties"]["title"]
 
     def find_sheet_id(self, title: str, *, partial: bool = False) -> int | None:
         props = self._find_sheet_properties(title, partial=partial)
@@ -219,8 +303,8 @@ class SheetClient:
         """Return the stored sheet properties, fetching them on first need or on refresh."""
         sheet_metadata = self._sheet_metadata
         if sheet_metadata is None or refresh:
-            sheet_metadata = self._execute(
-                _sheet_properties_request(self._spreadsheets_api(), self.spreadsheet_id)
+            sheet_metadata = self._request(
+                "GET", self._spreadsheet_url(), params={"fields": _SHEET_PROPERTIES_FIELDS}
             )
             self._sheet_metadata = sheet_metadata
         return sheet_metadata
@@ -263,9 +347,6 @@ class SheetClient:
         sheet_name, required_columns = parsed
         if not sheet_name:
             return
-        spreadsheets_api = self._spreadsheets_api()
-        if not hasattr(spreadsheets_api, "get") or not hasattr(spreadsheets_api, "batchUpdate"):
-            return
         props = self._find_sheet_properties(sheet_name)
         if props is None:
             return
@@ -289,12 +370,7 @@ class SheetClient:
                 }
             ]
         }
-        self._execute(
-            spreadsheets_api.batchUpdate(
-                spreadsheetId=self.spreadsheet_id,
-                body=body,
-            )
-        )
+        self._request("POST", self._spreadsheet_url(":batchUpdate"), json=body)
         # Keep the stored copy in step so later writes skip the resize.
         grid_props["columnCount"] = required_columns
         self.logger.info(
@@ -313,13 +389,11 @@ class SheetClient:
     ) -> None:
         self._ensure_column_capacity(cell_range)
         body = {"values": values}
-        result = self._execute(
-            self._values_api().update(
-                spreadsheetId=self.spreadsheet_id,
-                range=cell_range,
-                valueInputOption=value_input_option,
-                body=body,
-            )
+        result = self._request(
+            "PUT",
+            self._values_url(cell_range),
+            params={"valueInputOption": value_input_option},
+            json=body,
         )
         self.logger.debug("%s cells updated for %s", cell_range, result.get("updatedCells"))
 
@@ -432,24 +506,12 @@ class SheetClient:
                 }
             )
 
-        self._execute(
-            self._spreadsheets_api().batchUpdate(
-                spreadsheetId=self.spreadsheet_id, body={"requests": requests}
-            )
-        )
+        self._request("POST", self._spreadsheet_url(":batchUpdate"), json={"requests": requests})
 
     def clear_range(self, cell_range: str) -> None:
-        result = self._execute(
-            self._values_api().clear(
-                spreadsheetId=self.spreadsheet_id,
-                range=cell_range,
-                body={},
-            )
-        )
+        result = self._request("POST", self._values_url(cell_range, ":clear"), json={})
         self.logger.debug("Range %s cleared", result.get("clearedRange"))
 
     def get_values(self, cell_range: str) -> list[list[Any]]:
-        result = self._execute(
-            self._values_api().get(spreadsheetId=self.spreadsheet_id, range=cell_range)
-        )
+        result = self._request("GET", self._values_url(cell_range))
         return result.get("values", [])

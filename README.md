@@ -10,7 +10,8 @@ See [`docs/TESTING.md`](docs/TESTING.md) for setup, checks, and completion gates
 - Discord webhook sender (`dfs_common.discord`)
 
 ## Sheets Helpers
-See `docs/sheets-helpers.md` for the helper functions added in v0.1.1.
+See `docs/sheets-helpers.md` for `SheetClient`, its sheet lookups, retries, errors
+and how to fake the Sheets backend in tests.
 
 ## Environment
 Copy `env.example` and set `DFS_STATE_DIR` to the directory where `contests.db`
