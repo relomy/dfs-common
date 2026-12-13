@@ -30,6 +30,13 @@ def test_load_json_config_reads_dict(tmp_path):
     assert config.load_json_config(path) == {"spreadsheet_id": "abc"}
 
 
+def test_load_json_config_rejects_non_object(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(["not", "an", "object"]), encoding="utf-8")
+    with pytest.raises(TypeError):
+        config.load_json_config(path)
+
+
 def test_resolve_setting_prefers_env_over_config(monkeypatch):
     monkeypatch.setenv("SPREADSHEET_ID", "env-sheet")
     value = config.resolve_setting(

@@ -80,8 +80,8 @@ class WebhookSender:
                 ra = resp.headers.get("Retry-After") or resp.json().get("retry_after")
                 if ra is not None:
                     retry_after = float(ra)
-            except Exception:
-                pass
+            except (AttributeError, TypeError, ValueError):
+                logger.debug("Discord 429 had no usable Retry-After; using %.2fs", retry_after)
             logger.warning("Discord rate limited; sleeping for %.2fs", retry_after)
             time.sleep(retry_after)
             try:

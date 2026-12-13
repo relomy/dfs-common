@@ -12,6 +12,8 @@ the environment.
 - Complexity floor: `uv run --group quality xenon --max-absolute B src`.
 - Complexity ratchet: `uv run --group quality complexity-ratchet --base origin/main --worktree`.
 - Tests: `uv run pytest`.
+- py-standard (CI): `uvx --from git+https://github.com/relomy/py-standard@v0.3.0 py-standard-check`.
+- py-standard (local, also compares `.venv` with `uv.lock`): the same command with `--local`.
 
 ## Completion gates
 

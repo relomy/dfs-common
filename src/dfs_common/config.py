@@ -6,11 +6,13 @@ import dataclasses
 import json
 import os
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, TypeVar
+from typing import TYPE_CHECKING, Any
 
-_T = TypeVar("_T")
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 
 def load_json_config(path: str | os.PathLike[str] = "config.json") -> dict[str, Any]:
@@ -21,7 +23,7 @@ def load_json_config(path: str | os.PathLike[str] = "config.json") -> dict[str, 
     with cfg_path.open("r", encoding="utf-8") as fp:
         data = json.load(fp)
     if not isinstance(data, dict):
-        raise RuntimeError(f"Config file must be a JSON object: {cfg_path}")
+        raise TypeError(f"Config file must be a JSON object: {cfg_path}")
     return data
 
 
@@ -74,7 +76,7 @@ def resolve_setting(
     return value
 
 
-def resolve_settings(cls: type[_T], config: dict[str, Any] | None = None) -> _T:
+def resolve_settings[T: DataclassInstance](cls: type[T], config: dict[str, Any] | None = None) -> T:
     """Resolve a frozen dataclass from env > config > field-default precedence.
 
     Each field's metadata may contain:

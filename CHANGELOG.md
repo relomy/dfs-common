@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Adopts py-standard v0.3.0.
+
+### Changed (behaviour change for callers)
+- `load_json_config` now raises `TypeError` instead of `RuntimeError` when the
+  JSON file's top level is not an object. Callers that caught `RuntimeError`
+  for this case must catch `TypeError`.
+- The Discord 429 `Retry-After` parsing in `discord.py` now catches only
+  `AttributeError`, `TypeError` and `ValueError` (and logs at debug) instead
+  of swallowing every exception; other errors now propagate.
+
 ## 0.2.1 - 2026-12-12
 
 ### Added

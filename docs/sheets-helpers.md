@@ -19,7 +19,13 @@ function prefixes the provided sheet name.
 ## Examples
 
 ```python
-from dfs_common.sheets import SheetClient, get_first_sheet_name, get_sheet_gids, normalize_range, service_account_provider
+from dfs_common.sheets import (
+    SheetClient,
+    get_first_sheet_name,
+    get_sheet_gids,
+    normalize_range,
+    service_account_provider,
+)
 
 client = SheetClient(
     spreadsheet_id="spreadsheet-id",

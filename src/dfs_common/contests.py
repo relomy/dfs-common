@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import dataclasses
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterable, Optional
 
 from .state import contests_db_path
 
@@ -21,12 +20,12 @@ class ContestRow:
     draft_group: int
     total_prizes: int
     entries: int
-    positions_paid: Optional[int]
+    positions_paid: int | None
     entry_fee: int
     entry_count: int
     max_entry_count: int
     completed: int
-    status: Optional[str]
+    status: str | None
 
 
 def _connect(db_path: Path) -> sqlite3.Connection:
@@ -34,7 +33,7 @@ def _connect(db_path: Path) -> sqlite3.Connection:
 
 
 @contextmanager
-def _open_connection(db_path: Path) -> Iterator[sqlite3.Connection]:
+def _open_connection(db_path: Path) -> Generator[sqlite3.Connection]:
     conn = _connect(db_path)
     try:
         yield conn
