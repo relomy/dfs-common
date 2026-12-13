@@ -5,10 +5,12 @@ import pytest
 from dfs_common import sheets
 from dfs_common.sheets import NumberFormat
 
+SHEET_PROPERTIES_MASK = "sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))"
+
 
 def test_find_sheet_id_uses_service() -> None:
     class _Sheets:
-        def get(self, spreadsheetId):
+        def get(self, spreadsheetId, fields=None):
             return self
 
         def execute(self):
@@ -24,7 +26,7 @@ def test_find_sheet_id_uses_service() -> None:
 
 def test_find_sheet_id_supports_partial_match() -> None:
     class _Sheets:
-        def get(self, spreadsheetId):
+        def get(self, spreadsheetId, fields=None):
             return self
 
         def execute(self):
@@ -85,7 +87,7 @@ def test_write_values_expands_sheet_columns_when_range_exceeds_grid() -> None:
             return _Req({"updatedCells": 1, "updatedRange": kwargs["range"]})
 
     class _Sheets:
-        def get(self, spreadsheetId):
+        def get(self, spreadsheetId, fields=None):
             return _Req(
                 {
                     "sheets": [
@@ -136,7 +138,7 @@ def test_write_values_skips_expand_when_grid_is_large_enough() -> None:
             return _Req({"updatedCells": 1, "updatedRange": kwargs["range"]})
 
     class _Sheets:
-        def get(self, spreadsheetId):
+        def get(self, spreadsheetId, fields=None):
             return _Req(
                 {
                     "sheets": [
@@ -190,6 +192,193 @@ def _sheet_metadata(sheet_id=7, title="NBA", column_count=60):
     }
 
 
+class _CountingService:
+    """Fake service that counts resource builds and records every request it receives.
+
+    `metadata` is a list of payloads returned by successive metadata `get`
+    requests; the last one repeats once the list is exhausted.
+    """
+
+    def __init__(self, *metadata):
+        self.metadata = list(metadata) or [_sheet_metadata()]
+        self.spreadsheets_builds = 0
+        self.values_builds = 0
+        self.metadata_fields: list[str | None] = []
+        self.batch_bodies: list[dict] = []
+        self.value_requests: list[tuple[str, dict]] = []
+
+    def spreadsheets(self):
+        self.spreadsheets_builds += 1
+        service = self
+
+        class _Values:
+            def update(self, **kwargs):
+                service.value_requests.append(("update", kwargs))
+                return _Req({"updatedCells": 1})
+
+            def get(self, **kwargs):
+                service.value_requests.append(("get", kwargs))
+                return _Req({"values": [["v"]]})
+
+            def clear(self, **kwargs):
+                service.value_requests.append(("clear", kwargs))
+                return _Req({"clearedRange": kwargs["range"]})
+
+        class _Sheets:
+            def get(self, spreadsheetId, fields=None):
+                service.metadata_fields.append(fields)
+                index = min(len(service.metadata_fields), len(service.metadata)) - 1
+                return _Req(service.metadata[index])
+
+            def batchUpdate(self, spreadsheetId, body):
+                service.batch_bodies.append(body)
+                return _Req({})
+
+            def values(self):
+                service.values_builds += 1
+                return _Values()
+
+        return _Sheets()
+
+
+def _resize_requests(service: _CountingService) -> list[dict]:
+    return [
+        request["updateSheetProperties"]
+        for body in service.batch_bodies
+        for request in body["requests"]
+        if "updateSheetProperties" in request
+    ]
+
+
+def test_client_builds_api_resources_once_across_many_calls() -> None:
+    service = _CountingService()
+    client = sheets.SheetClient(spreadsheet_id="abc", service=service)
+
+    client.write_values([["x"]], "NBA!A1")
+    client.write_values([["y"]], "NBA!B1")
+    client.write_values_with_format([["1"]], "NBA!A2:A2", [("A2", NumberFormat.CURRENCY)])
+    client.clear_range("NBA!A1")
+    assert client.get_values("NBA!A1") == [["v"]]
+    client.find_sheet_id("NBA")
+
+    assert service.spreadsheets_builds == 1
+    assert service.values_builds == 1
+    assert [name for name, _ in service.value_requests] == ["update", "update", "clear", "get"]
+
+
+def test_client_fetches_masked_sheet_properties_once_across_writes() -> None:
+    service = _CountingService()
+    client = sheets.SheetClient(spreadsheet_id="abc", service=service)
+
+    client.write_values([["x"]], "NBA!A1")
+    client.write_values([["y"]], "NBA!B1:C1")
+    client.write_values_with_format([["1"]], "NBA!A2:A2", [("A2", NumberFormat.CURRENCY)])
+    assert client.find_sheet_id("NBA") == 7
+
+    assert service.metadata_fields == [SHEET_PROPERTIES_MASK]
+
+
+def test_read_only_client_makes_no_metadata_request() -> None:
+    service = _CountingService()
+    client = sheets.SheetClient(spreadsheet_id="abc", service=service)
+
+    client.get_values("NBA!A1:B2")
+    client.get_values("NBA!C1")
+
+    assert service.metadata_fields == []
+
+
+def test_second_write_needing_the_same_width_does_not_resize_again() -> None:
+    service = _CountingService(_sheet_metadata(column_count=25))
+    client = sheets.SheetClient(spreadsheet_id="abc", service=service)
+
+    client.write_values([["x"]], "NBA!AA4:AM11")
+    client.write_values([["y"]], "NBA!AB1:AM2")
+    client.write_values_with_format([["1"]], "NBA!AM1:AM1", [])
+
+    resizes = _resize_requests(service)
+    assert len(resizes) == 1
+    assert resizes[0]["properties"] == {"sheetId": 7, "gridProperties": {"columnCount": 39}}
+    assert len(service.metadata_fields) == 1
+
+
+def test_find_sheet_id_refetches_once_for_a_sheet_added_later() -> None:
+    added_later = {
+        "sheets": [
+            {"properties": {"title": "NBA", "sheetId": 7}},
+            {"properties": {"title": "NBA Live", "sheetId": 12}},
+        ]
+    }
+    service = _CountingService(_sheet_metadata(), added_later)
+    client = sheets.SheetClient(spreadsheet_id="abc", service=service)
+
+    assert client.find_sheet_id("NBA") == 7
+    assert client.find_sheet_id("Live", partial=True) == 12
+    assert client.find_sheet_id("NBA Live") == 12
+
+    assert service.metadata_fields == [SHEET_PROPERTIES_MASK] * 2
+
+
+def test_find_sheet_id_returns_none_after_a_single_refetch() -> None:
+    service = _CountingService()
+    client = sheets.SheetClient(spreadsheet_id="abc", service=service)
+    client.find_sheet_id("NBA")
+
+    assert client.find_sheet_id("NFL") is None
+    assert len(service.metadata_fields) == 2
+
+
+def test_find_sheet_id_does_not_refetch_a_copy_it_just_fetched() -> None:
+    service = _CountingService()
+    client = sheets.SheetClient(spreadsheet_id="abc", service=service)
+
+    assert client.find_sheet_id("NFL") is None
+    assert len(service.metadata_fields) == 1
+
+
+def test_write_values_with_format_finds_a_sheet_added_after_first_read() -> None:
+    added_later = {
+        "sheets": [
+            {"properties": {"title": "NBA", "sheetId": 7}},
+            {"properties": {"title": "NFL", "sheetId": 8}},
+        ]
+    }
+    service = _CountingService(_sheet_metadata(), added_later)
+    client = sheets.SheetClient(spreadsheet_id="abc", service=service)
+    client.find_sheet_id("NBA")
+
+    client.write_values_with_format([["x"]], "NFL!A1:A1", [])
+
+    update_cells = service.batch_bodies[-1]["requests"][0]["updateCells"]
+    assert update_cells["range"]["sheetId"] == 8
+
+
+def test_write_values_widens_a_sheet_added_after_first_read() -> None:
+    added_later = {
+        "sheets": [
+            {"properties": {"title": "NBA", "sheetId": 7}},
+            {
+                "properties": {
+                    "title": "NFL",
+                    "sheetId": 8,
+                    "gridProperties": {"columnCount": 26},
+                }
+            },
+        ]
+    }
+    service = _CountingService(_sheet_metadata(), added_later)
+    client = sheets.SheetClient(spreadsheet_id="abc", service=service)
+    client.find_sheet_id("NBA")
+
+    client.write_values([["x"]], "NFL!A1:AD1")
+
+    resizes = _resize_requests(service)
+    assert [resize["properties"] for resize in resizes] == [
+        {"sheetId": 8, "gridProperties": {"columnCount": 30}}
+    ]
+    assert len(service.metadata_fields) == 2
+
+
 def test_number_format_pinned_patterns() -> None:
     assert NumberFormat.CURRENCY.pattern == "$#,##0"
     assert NumberFormat.PERCENT.pattern == "0.00%"
@@ -202,7 +391,7 @@ def _write_values_with_format_batch_requests(values, cell_range, formats):
     calls = {"batch": []}
 
     class _Sheets:
-        def get(self, spreadsheetId):
+        def get(self, spreadsheetId, fields=None):
             return _Req(_sheet_metadata())
 
         def batchUpdate(self, spreadsheetId, body):
@@ -224,7 +413,7 @@ def test_write_values_with_format_reads_sheet_metadata_once_for_multiple_formats
     calls = {"metadata": 0}
 
     class _Sheets:
-        def get(self, spreadsheetId):
+        def get(self, spreadsheetId, fields=None):
             calls["metadata"] += 1
             return _Req(_sheet_metadata())
 
@@ -254,7 +443,7 @@ def test_write_values_with_format_rejects_cross_sheet_format_range() -> None:
     }
 
     class _Sheets:
-        def get(self, spreadsheetId):
+        def get(self, spreadsheetId, fields=None):
             return _Req(metadata)
 
     class _Service:
@@ -324,7 +513,7 @@ def test_write_values_with_format_scopes_format_to_a_repeat_cell_request() -> No
 
 def test_write_values_with_format_coerces_str_int_float_and_empty() -> None:
     class _Sheets:
-        def get(self, spreadsheetId):
+        def get(self, spreadsheetId, fields=None):
             return _Req(_sheet_metadata())
 
         def batchUpdate(self, spreadsheetId, body):
@@ -351,7 +540,7 @@ def test_write_values_with_format_coerces_str_int_float_and_empty() -> None:
 
 def test_write_values_with_format_fields_omit_number_format_when_no_formats() -> None:
     class _Sheets:
-        def get(self, spreadsheetId):
+        def get(self, spreadsheetId, fields=None):
             return _Req(_sheet_metadata())
 
         def batchUpdate(self, spreadsheetId, body):
@@ -375,7 +564,7 @@ def test_write_values_with_format_fields_omit_number_format_when_no_formats() ->
 
 def test_write_values_with_format_raises_when_sheet_not_found() -> None:
     class _Sheets:
-        def get(self, spreadsheetId):
+        def get(self, spreadsheetId, fields=None):
             return _Req({"sheets": []})
 
     class _Service:
@@ -390,7 +579,7 @@ def test_write_values_with_format_raises_when_sheet_not_found() -> None:
 
 def test_write_values_with_format_raises_when_format_range_outside_values() -> None:
     class _Sheets:
-        def get(self, spreadsheetId):
+        def get(self, spreadsheetId, fields=None):
             return _Req(_sheet_metadata())
 
         def batchUpdate(self, spreadsheetId, body):

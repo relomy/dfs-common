@@ -111,7 +111,7 @@ def _recording_service(calls: list[tuple[str, dict[str, Any]]]) -> Any:
             return _RecordingReq("values.get", {"values": [["v"]]}, calls)
 
     class _Sheets:
-        def get(self, spreadsheetId):
+        def get(self, spreadsheetId, fields=None):
             return _RecordingReq("get", metadata, calls)
 
         def batchUpdate(self, spreadsheetId, body):

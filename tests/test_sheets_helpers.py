@@ -1,5 +1,7 @@
 from dfs_common.sheets import get_first_sheet_name, get_sheet_gids, normalize_range
 
+SHEET_PROPERTIES_MASK = "sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))"
+
 
 class FakeGetRequest:
     def __init__(self, payload):
@@ -10,19 +12,21 @@ class FakeGetRequest:
 
 
 class FakeSpreadsheets:
-    def __init__(self, payload):
-        self.payload = payload
+    def __init__(self, service):
+        self.service = service
 
-    def get(self, spreadsheetId):
-        return FakeGetRequest(self.payload)
+    def get(self, spreadsheetId, fields=None):
+        self.service.metadata_fields.append(fields)
+        return FakeGetRequest(self.service.payload)
 
 
 class FakeService:
     def __init__(self, payload):
         self.payload = payload
+        self.metadata_fields: list[str | None] = []
 
     def spreadsheets(self):
-        return FakeSpreadsheets(self.payload)
+        return FakeSpreadsheets(self)
 
 
 def test_normalize_range_prefixes_sheet_name():
@@ -49,3 +53,12 @@ def test_get_first_sheet_name():
     service = FakeService(payload)
 
     assert get_first_sheet_name(service, "sheet") == "SheetOne"
+
+
+def test_helpers_request_only_sheet_properties():
+    service = FakeService({"sheets": [{"properties": {"title": "NBA", "sheetId": 10}}]})
+
+    get_sheet_gids(service, "sheet")
+    get_first_sheet_name(service, "sheet")
+
+    assert service.metadata_fields == [SHEET_PROPERTIES_MASK] * 2

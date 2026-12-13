@@ -16,6 +16,8 @@ DEFAULT_SCOPES = [
 CredentialsProvider = Callable[[], Any]
 _RANGE_RE = re.compile(r"^(?:(?P<sheet>[^!]+)!)?(?P<start>[A-Z]+)\d*(?::(?P<end>[A-Z]+)\d*)?$")
 _CELL_REF_RE = re.compile(r"^(?P<col>[A-Z]+)(?P<row>\d+)$")
+# Field mask for metadata requests: sheet titles, IDs and grid size only.
+_SHEET_PROPERTIES_FIELDS = "sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))"
 
 
 @dataclass(frozen=True)
@@ -49,8 +51,13 @@ def normalize_range(cell_range: str, sheet_name: str | None) -> str:
     return f"{sheet_name}!{cell_range}"
 
 
+def _sheet_properties_request(spreadsheets_api: Any, spreadsheet_id: str) -> Any:
+    """Build a metadata request that asks only for sheet properties."""
+    return spreadsheets_api.get(spreadsheetId=spreadsheet_id, fields=_SHEET_PROPERTIES_FIELDS)
+
+
 def get_sheet_gids(service: Any, spreadsheet_id: str) -> dict[str, int]:
-    sheet_metadata = service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
+    sheet_metadata = _sheet_properties_request(service.spreadsheets(), spreadsheet_id).execute()
     sheets = sheet_metadata.get("sheets", [])
     gids: dict[str, int] = {}
     for entry in sheets:
@@ -63,7 +70,7 @@ def get_sheet_gids(service: Any, spreadsheet_id: str) -> dict[str, int]:
 
 
 def get_first_sheet_name(service: Any, spreadsheet_id: str) -> str:
-    sheet_metadata = service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
+    sheet_metadata = _sheet_properties_request(service.spreadsheets(), spreadsheet_id).execute()
     return sheet_metadata.get("sheets", [])[0]["properties"]["title"]
 
 
@@ -152,6 +159,9 @@ class SheetClient:
         self.num_retries = num_retries
         self._service = service
         self._credentials_provider = credentials_provider
+        self._spreadsheets_resource: Any | None = None
+        self._values_resource: Any | None = None
+        self._sheet_metadata: dict[str, Any] | None = None
 
     def _execute(self, request: Any) -> Any:
         """Run an API request, retrying transient errors when `num_retries` > 0.
@@ -177,24 +187,55 @@ class SheetClient:
             self._service = self._credentials_provider()
         return self._service
 
-    def find_sheet_id(self, title: str, *, partial: bool = False) -> int | None:
-        sheet_metadata = self._get_sheet_metadata()
-        return self._find_sheet_id_in_metadata(sheet_metadata, title, partial=partial)
+    def _spreadsheets_api(self) -> Any:
+        """Build the spreadsheets resource once and reuse it for every request."""
+        if self._spreadsheets_resource is None:
+            self._spreadsheets_resource = self.service.spreadsheets()
+        return self._spreadsheets_resource
 
-    def _get_sheet_metadata(self) -> dict[str, Any]:
-        return self._execute(self.service.spreadsheets().get(spreadsheetId=self.spreadsheet_id))
+    def _values_api(self) -> Any:
+        if self._values_resource is None:
+            self._values_resource = self._spreadsheets_api().values()
+        return self._values_resource
+
+    def find_sheet_id(self, title: str, *, partial: bool = False) -> int | None:
+        props = self._find_sheet_properties(title, partial=partial)
+        return None if props is None else props.get("sheetId")
+
+    def _find_sheet_properties(self, title: str, *, partial: bool = False) -> dict[str, Any] | None:
+        """Find a sheet's properties in the stored copy, refetching once if no sheet matches.
+
+        A copy fetched by this call is not fetched again.
+        """
+        already_stored = self._sheet_metadata is not None
+        props = self._match_sheet_properties(self._get_sheet_metadata(), title, partial=partial)
+        if props is None and already_stored:
+            props = self._match_sheet_properties(
+                self._get_sheet_metadata(refresh=True), title, partial=partial
+            )
+        return props
+
+    def _get_sheet_metadata(self, *, refresh: bool = False) -> dict[str, Any]:
+        """Return the stored sheet properties, fetching them on first need or on refresh."""
+        sheet_metadata = self._sheet_metadata
+        if sheet_metadata is None or refresh:
+            sheet_metadata = self._execute(
+                _sheet_properties_request(self._spreadsheets_api(), self.spreadsheet_id)
+            )
+            self._sheet_metadata = sheet_metadata
+        return sheet_metadata
 
     @staticmethod
-    def _find_sheet_id_in_metadata(
+    def _match_sheet_properties(
         sheet_metadata: dict[str, Any], title: str, *, partial: bool = False
-    ) -> int | None:
+    ) -> dict[str, Any] | None:
         for sheet in sheet_metadata.get("sheets", []):
-            sheet_title = sheet["properties"]["title"]
-            if partial:
-                if title in sheet_title:
-                    return sheet["properties"]["sheetId"]
-            elif title == sheet_title:
-                return sheet["properties"]["sheetId"]
+            props = sheet.get("properties", {})
+            sheet_title = props.get("title")
+            if not isinstance(sheet_title, str):
+                continue
+            if (title in sheet_title) if partial else (title == sheet_title):
+                return props
         return None
 
     @staticmethod
@@ -215,56 +256,54 @@ class SheetClient:
             return None
         return sheet_name, cls._column_letters_to_index(end_col)
 
-    def _ensure_column_capacity(self, cell_range: str) -> dict[str, Any] | None:
+    def _ensure_column_capacity(self, cell_range: str) -> None:
         parsed = self._required_column_count(cell_range)
         if not parsed:
-            return None
+            return
         sheet_name, required_columns = parsed
         if not sheet_name:
-            return None
-        spreadsheets_api = self.service.spreadsheets()
+            return
+        spreadsheets_api = self._spreadsheets_api()
         if not hasattr(spreadsheets_api, "get") or not hasattr(spreadsheets_api, "batchUpdate"):
-            return None
-        sheet_metadata = self._get_sheet_metadata()
-        for sheet in sheet_metadata.get("sheets", []):
-            props = sheet.get("properties", {})
-            if props.get("title") != sheet_name:
-                continue
-            sheet_id = props.get("sheetId")
-            if not isinstance(sheet_id, int):
-                return sheet_metadata
-            grid_props = props.get("gridProperties", {})
-            current_columns = int(grid_props.get("columnCount", 0))
-            if current_columns >= required_columns:
-                return sheet_metadata
-            body = {
-                "requests": [
-                    {
-                        "updateSheetProperties": {
-                            "properties": {
-                                "sheetId": sheet_id,
-                                "gridProperties": {"columnCount": required_columns},
-                            },
-                            "fields": "gridProperties.columnCount",
-                        }
+            return
+        props = self._find_sheet_properties(sheet_name)
+        if props is None:
+            return
+        sheet_id = props.get("sheetId")
+        if not isinstance(sheet_id, int):
+            return
+        grid_props = props.setdefault("gridProperties", {})
+        current_columns = int(grid_props.get("columnCount", 0))
+        if current_columns >= required_columns:
+            return
+        body = {
+            "requests": [
+                {
+                    "updateSheetProperties": {
+                        "properties": {
+                            "sheetId": sheet_id,
+                            "gridProperties": {"columnCount": required_columns},
+                        },
+                        "fields": "gridProperties.columnCount",
                     }
-                ]
-            }
-            self._execute(
-                spreadsheets_api.batchUpdate(
-                    spreadsheetId=self.spreadsheet_id,
-                    body=body,
-                )
+                }
+            ]
+        }
+        self._execute(
+            spreadsheets_api.batchUpdate(
+                spreadsheetId=self.spreadsheet_id,
+                body=body,
             )
-            self.logger.info(
-                "Expanded sheet %s columns from %d to %d for range %s",
-                sheet_name,
-                current_columns,
-                required_columns,
-                cell_range,
-            )
-            return sheet_metadata
-        return sheet_metadata
+        )
+        # Keep the stored copy in step so later writes skip the resize.
+        grid_props["columnCount"] = required_columns
+        self.logger.info(
+            "Expanded sheet %s columns from %d to %d for range %s",
+            sheet_name,
+            current_columns,
+            required_columns,
+            cell_range,
+        )
 
     def write_values(
         self,
@@ -275,9 +314,7 @@ class SheetClient:
         self._ensure_column_capacity(cell_range)
         body = {"values": values}
         result = self._execute(
-            self.service.spreadsheets()
-            .values()
-            .update(
+            self._values_api().update(
                 spreadsheetId=self.spreadsheet_id,
                 range=cell_range,
                 valueInputOption=value_input_option,
@@ -311,16 +348,11 @@ class SheetClient:
             "endColumnIndex": cls._column_letters_to_index(end_match.group("col")),
         }
 
-    def _resolve_grid_range(
-        self, cell_range: str, *, sheet_metadata: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    def _resolve_grid_range(self, cell_range: str) -> dict[str, Any]:
         if "!" not in cell_range:
             raise ValueError(f"cell_range must include a sheet name, got {cell_range!r}")
         sheet_name = cell_range.split("!", 1)[0]
-        if sheet_metadata is None:
-            sheet_id = self.find_sheet_id(sheet_name)
-        else:
-            sheet_id = self._find_sheet_id_in_metadata(sheet_metadata, sheet_name)
+        sheet_id = self.find_sheet_id(sheet_name)
         if sheet_id is None:
             raise ValueError(f"could not resolve sheetId for sheet {sheet_name!r}")
         return self._parse_grid_range(cell_range, sheet_id)
@@ -357,8 +389,8 @@ class SheetClient:
                 "write_values_with_format only supports value_input_option='USER_ENTERED'"
             )
 
-        sheet_metadata = self._ensure_column_capacity(cell_range)
-        grid_range = self._resolve_grid_range(cell_range, sheet_metadata=sheet_metadata)
+        self._ensure_column_capacity(cell_range)
+        grid_range = self._resolve_grid_range(cell_range)
         sheet_name = cell_range.split("!", 1)[0]
 
         rows = [[_value_to_cell_data(value) for value in row] for row in values]
@@ -401,16 +433,14 @@ class SheetClient:
             )
 
         self._execute(
-            self.service.spreadsheets().batchUpdate(
+            self._spreadsheets_api().batchUpdate(
                 spreadsheetId=self.spreadsheet_id, body={"requests": requests}
             )
         )
 
     def clear_range(self, cell_range: str) -> None:
         result = self._execute(
-            self.service.spreadsheets()
-            .values()
-            .clear(
+            self._values_api().clear(
                 spreadsheetId=self.spreadsheet_id,
                 range=cell_range,
                 body={},
@@ -420,8 +450,6 @@ class SheetClient:
 
     def get_values(self, cell_range: str) -> list[list[Any]]:
         result = self._execute(
-            self.service.spreadsheets()
-            .values()
-            .get(spreadsheetId=self.spreadsheet_id, range=cell_range)
+            self._values_api().get(spreadsheetId=self.spreadsheet_id, range=cell_range)
         )
         return result.get("values", [])

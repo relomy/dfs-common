@@ -43,6 +43,7 @@ gids = get_sheet_gids(service, "spreadsheet-id")
 ## Notes
 - These helpers are intentionally minimal and do not handle auth or retries.
 - Pass in the same service you already use for `SheetClient` or direct API calls.
+- Both helpers request only sheet properties (title, sheet ID and grid size).
 
 ## `SheetClient(..., num_retries=0)`
 
@@ -56,6 +57,21 @@ do not retry.
 
 Every request `SheetClient` sends is idempotent (absolute updates, clears and
 reads), so a retry after a write Google already applied is harmless.
+
+## `SheetClient` request reuse
+
+A `SheetClient` builds its spreadsheets API resource once and reuses it for
+every request. It fetches the spreadsheet's sheet properties (title, sheet ID
+and grid size) the first time a write or `find_sheet_id` needs them, and keeps
+that copy for the client's lifetime. A client used only for `get_values` or
+`clear_range` sends no metadata request.
+
+- When the client widens a sheet, it updates its own copy, so a later write
+  needing the same width sends no second resize.
+- If a sheet title isn't in the copy, the client fetches once more before
+  giving up, so sheets created after the first fetch are still found.
+- Changes made outside the client (another process resizing a sheet) are not
+  seen. Create a client per run, as the consumers do, to bound staleness.
 
 ## `SheetClient.write_values_with_format(values, cell_range, formats, value_input_option="USER_ENTERED")`
 
