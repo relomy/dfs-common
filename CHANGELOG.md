@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-12
+
 ### Changed
 - `SheetClient` sends its Sheets v4 requests as plain authorized HTTPS calls
   through google-auth instead of googleapiclient, removing the ~170 MB
