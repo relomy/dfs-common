@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.13.*"
 
 [[package]]
@@ -115,8 +115,9 @@ wheels = [
 
 [[package]]
 name = "dfs-common"
-version = "0.2.0"
+version = "0.2.1"
 source = { editable = "." }
+default-groups = ["test"]
 dependencies = [
     { name = "cryptography" },
     { name = "google-api-python-client" },

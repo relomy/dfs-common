@@ -2,10 +2,13 @@
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-12
+
 ### Added
 - `SheetClient(..., num_retries=N)` retries transient Sheets API errors (5xx,
-  429, rate-limit 403, connection and timeout errors) on every client call, using googleapiclient's
-  `execute(num_retries=N)` randomized exponential backoff. The default `0`
+  429, rate-limit 403, connection and timeout errors) on every client call,
+  using googleapiclient's `execute(num_retries=N)` randomized exponential
+  backoff (#34, #35). The default `0`
   keeps today's behaviour: one attempt, and `execute()` is called with no
   arguments.
 
