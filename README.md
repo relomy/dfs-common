@@ -15,7 +15,7 @@ and how to fake the Sheets backend in tests.
 
 ## Environment
 Copy `env.example` and set `DFS_STATE_DIR` to the directory where `contests.db`
-lives. The helper writes the shared contests database to `$DFS_STATE_DIR/contests.db`.
+lives. dk_results writes that database; `dfs_common.contests` only reads it.
 
 Google Sheets primitives rely on the Google service account key file `client_secret.json`
 living in the repo root. `dfs_common.sheets.service_account_provider` raises a

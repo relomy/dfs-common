@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed (breaking for callers)
+- `dfs_common.contests` only reads the shared `contests` table, which
+  dk_results defines and writes. `init_schema`, `upsert_contests`,
+  `update_contest_status` and `get_live_contests` are removed;
+  `get_live_contest` and `ContestRow` are unchanged.
+
 ## 0.4.0 - 2026-12-12
 
 ### Changed
