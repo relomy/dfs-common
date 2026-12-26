@@ -9,6 +9,20 @@ See [`docs/TESTING.md`](docs/TESTING.md) for setup, checks, and completion gates
 - Sheets client utilities and helpers (`dfs_common.sheets`)
 - Discord webhook sender (`dfs_common.discord`)
 
+## Install
+In a project that uses [uv](https://docs.astral.sh/uv/), add this to `pyproject.toml`, choosing
+the release tag to pin, then run `uv sync`:
+
+```toml
+[project]
+dependencies = [
+  "dfs-common",
+]
+
+[tool.uv.sources]
+dfs-common = { git = "https://github.com/relomy/dfs-common", tag = "v0.4.0" }
+```
+
 ## Sheets Helpers
 See `docs/sheets-helpers.md` for `SheetClient`, its sheet lookups, retries, errors
 and how to fake the Sheets backend in tests.
@@ -17,10 +31,11 @@ and how to fake the Sheets backend in tests.
 Copy `env.example` and set `DFS_STATE_DIR` to the directory where `contests.db`
 lives. dk_results writes that database; `dfs_common.contests` only reads it.
 
-Google Sheets primitives rely on the Google service account key file `client_secret.json`
-living in the repo root. `dfs_common.sheets.service_account_provider` raises a
-`FileNotFoundError` (with the missing path) if it cannot find that file, so place the
-credential file at the repository root before running any Sheets-enabled tooling.
+Google Sheets access needs a Google service account key file. The calling project supplies it
+and passes its path to `dfs_common.sheets.service_account_provider`; `dfs-common` ships no key
+and needs none of its own. Without an argument, the path is `client_secret.json` in the running
+process's working directory. The returned provider raises a `FileNotFoundError` (with the
+missing path) when called, if there is no file at that path.
 
 ## Releases and Downstream Compatibility
 
