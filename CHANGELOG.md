@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Adopts py-standard v0.4.0.
+
 ### Changed (breaking for callers)
 - `dfs_common.contests` only reads the shared `contests` table, which
   dk_results defines and writes. `init_schema`, `upsert_contests`,

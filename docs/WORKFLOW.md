@@ -7,9 +7,15 @@ branch, then merge with `git merge --ff-only`.
 
 ## Commit messages
 
-Use the format `type(scope): short summary`. Use a lowercase type (`feat`,
-`fix`, `test`, `docs`, `chore`, etc.) and an imperative, concise summary.
+Use the format `type(scope): lowercase summary`, with no trailing period and an
+imperative, concise summary. The scope is optional. The types are `feat`, `fix`,
+`perf`, `refactor`, `test`, `docs`, `build`, `ci` and `chore`. The summary starts
+with a lowercase letter, digit or one of `` ` . / _ - ``.
 Non-conforming commit messages are not allowed.
+
+PR titles follow the same rule, because a squash merge uses the title as the
+commit subject. `py-standard-commit-subject` enforces it in the
+[commit hook](TESTING.md#commit-hook) and in the `pr-title` CI check.
 
 ## Handoff
 

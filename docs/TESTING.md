@@ -1,7 +1,20 @@
 # Testing
 
 Run commands from the repository root. Use `uv sync --all-groups` to set up
-the environment.
+the environment, also in a fresh checkout.
+
+## Commit hook
+
+Enable it once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+`.githooks/commit-msg` rejects a commit subject that does not match the rule in
+[`WORKFLOW.md`](WORKFLOW.md#commit-messages). With `core.hooksPath` set, Git no
+longer runs hooks in `.git/hooks`. The setting is shared by every worktree of the
+clone, and a worktree without `.githooks/` runs no hook.
 
 ## Checks
 
@@ -12,7 +25,7 @@ the environment.
 - Complexity floor: `uv run --group quality xenon --max-absolute B src`.
 - Complexity ratchet: `uv run --group quality complexity-ratchet --base origin/main --worktree`.
 - Tests: `uv run pytest`.
-- py-standard (CI): `uvx --from git+https://github.com/relomy/py-standard@v0.3.1 py-standard-check`.
+- py-standard (CI): `uv run --locked --group dev py-standard-check`.
 - py-standard (local, also compares `.venv` with `uv.lock`): the same command with `--local`.
 
 ## Completion gates
